@@ -309,6 +309,22 @@ test('with a backfill window, an existing recent session IS synced on startup', 
   assert.equal(calls[0].body.ccSessionId, 'cc-1'); // its parsed session id
 });
 
+test('persisted offsets: a restart resumes instead of re-reading the whole file', async () => {
+  const { claudeDir, proj } = setup();
+  const offsetsFile = path.join(claudeDir, 'offsets.json');
+  const calls = [];
+  const fetchImpl = async (u, o) => { calls.push({ body: JSON.parse(o.body) }); return { ok: true, status: 200, json: async () => ({}) }; };
+  const mk = () => new LinkDaemon({ serverUrl: 'http://x', token: 't', device: 'mac', claudeDir, offsetsFile, pollMs: 40, fetchImpl });
+  const file = path.join(proj, 'cc-1.jsonl');
+  const d1 = mk(); d1.start(); await settle();
+  writeFileSync(file, lines.slice(0, 3).join('\n') + '\n'); // appears after start → synced live
+  await settle(); d1.stop();
+  const n1 = calls.length;
+  assert.ok(n1 >= 1, 'first run synced the file');
+  const d2 = mk(); d2.start(); await settle(); d2.stop();
+  assert.equal(calls.length, n1, 'second run resumed from the saved offset — no re-read');
+});
+
 test('files already old at startup are not synced', async () => {
   const { proj, calls, daemon } = setup();
   const file = path.join(proj, 'cc-old.jsonl');

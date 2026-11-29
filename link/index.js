@@ -33,6 +33,7 @@ const daemon = new LinkDaemon({
   geminiCmd: (process.env.BUTLER_GEMINI_CMD ?? 'gemini').split(' '),
   backfillDays: Number(process.env.BUTLER_BACKFILL_DAYS ?? 0), // >0 syncs existing recent sessions on start
   pollMs: Number(process.env.BUTLER_POLL_MS ?? 1000), // near-instant: check for changes every second
+  offsetsFile: process.env.BUTLER_OFFSETS ?? path.join(process.env.HOME, '.butler-link-offsets.json'), // resume across restarts
 });
 daemon.claudeCmd = (process.env.BUTLER_CLAUDE_CMD ?? 'claude').split(' ');
 if (process.env.BUTLER_CLAUDE_DIR) daemon.claudeEnv = { CLAUDE_CONFIG_DIR: process.env.BUTLER_CLAUDE_DIR };

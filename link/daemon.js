@@ -1,5 +1,5 @@
 // Butler Link daemon: watches ~/.claude/projects and syncs transcripts to the Butler server.
-import { readdirSync, statSync, openSync, readSync, closeSync, readFileSync, appendFileSync, existsSync } from 'node:fs';
+import { readdirSync, statSync, openSync, readSync, closeSync, readFileSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { parseTranscript } from './parser.js';
@@ -47,7 +47,8 @@ export class LinkDaemon {
   lastSyncAt = 0;
   #statusTimer;
 
-  constructor({ serverUrl, token, device, claudeDir, codexDir = null, codexCmd = ['codex'], geminiDir = null, geminiCmd = ['gemini'], backfillDays = 0, pollMs = 3000, fetchImpl = fetch }) {
+  constructor({ serverUrl, token, device, claudeDir, codexDir = null, codexCmd = ['codex'], geminiDir = null, geminiCmd = ['gemini'], backfillDays = 0, offsetsFile = null, pollMs = 3000, fetchImpl = fetch }) {
+    this.offsetsFile = offsetsFile; // persist per-file sync offsets so a restart resumes instead of re-reading
     this.serverUrl = serverUrl.replace(/\/$/, '');
     this.token = token;
     this.device = device;
@@ -67,6 +68,7 @@ export class LinkDaemon {
 
   start() {
     this.#startedAt = Date.now();
+    this.#loadOffsets(); // resume from where the last run left off (no full re-read of huge files)
     const tick = () => {
       if (this.#scanning) return; // a slow sync must not let the next interval start a concurrent scan
       this.#scanning = true;
@@ -77,6 +79,7 @@ export class LinkDaemon {
     tick();
     // periodic status so the operator can see sync is alive and current
     this.#statusTimer = setInterval(() => {
+      this.#saveOffsets(); // persist progress so the next start resumes here
       const ago = this.lastSyncAt ? `${Math.round((Date.now() - this.lastSyncAt) / 1000)}s ago` : 'nothing yet';
       console.log(`link: ${this.synced.size} sessions synced · last change ${ago}`);
     }, 30000);
@@ -86,6 +89,7 @@ export class LinkDaemon {
   stop() {
     clearInterval(this.#timer);
     clearInterval(this.#statusTimer);
+    this.#saveOffsets();
     this.#ws?.close();
   }
 
@@ -271,6 +275,23 @@ export class LinkDaemon {
     } catch {}
   }
 
+  #loadOffsets() {
+    if (!this.offsetsFile) return;
+    try {
+      const saved = JSON.parse(readFileSync(this.offsetsFile, 'utf8'));
+      for (const [file, offset] of Object.entries(saved)) {
+        if (typeof offset === 'number') this.#files.set(file, { offset }); // resume, don't re-read
+      }
+    } catch {}
+  }
+
+  #saveOffsets() {
+    if (!this.offsetsFile) return;
+    const out = {};
+    for (const [file, state] of this.#files) if (!state.skipped) out[file] = state.offset;
+    try { writeFileSync(this.offsetsFile, JSON.stringify(out)); } catch {}
+  }
+
   async #scanClaude() {
     this.#loadRoster();
     const projects = path.join(this.claudeDir, 'projects');
@@ -320,6 +341,7 @@ export class LinkDaemon {
       state.offset = 0;
       state.skipped = false;
     }
+    if (st.size < state.offset) state.offset = 0; // file rotated/truncated since a saved offset — re-read
     if (st.size <= state.offset) return;
 
     const buf = Buffer.alloc(st.size - state.offset);
