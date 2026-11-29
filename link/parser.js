@@ -1,6 +1,6 @@
 // Parse a Claude Code session transcript (JSONL) into Butler's message shape.
 export function parseTranscript(text) {
-  const out = { sessionId: undefined, cwd: undefined, messages: [] };
+  const out = { sessionId: undefined, cwd: undefined, summary: undefined, messages: [] };
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     let o;
@@ -9,6 +9,8 @@ export function parseTranscript(text) {
     } catch {
       continue; // torn tail or junk line: picked up on a later sync
     }
+    // Claude Code writes a generated session title as a summary entry; it's the real name (last wins)
+    if (o.type === 'summary' && o.summary) { out.summary = o.summary; continue; }
     if (o.type !== 'user' && o.type !== 'assistant') continue;
     if (o.isSidechain) continue;
     out.sessionId ??= o.sessionId;

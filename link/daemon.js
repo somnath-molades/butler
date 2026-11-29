@@ -341,6 +341,7 @@ export class LinkDaemon {
           agent: source.agent,
           ccSessionId: parsed.sessionId ?? fallbackCc,
           cwd: cwd ?? this.cwds.get(parsed.sessionId ?? fallbackCc),
+          title: parsed.summary, // Claude's generated session title, when this batch carries it
           messages: parsed.messages,
           rawLines: batch,
         }),

@@ -16,7 +16,7 @@ function showSignIn() { show('signin'); }
 
 const icon = (name) => `<svg class="ic"><use href="#${name}"/></svg>`;
 const agentIcon = (s) => (s.source === 'link' ? 'i-laptop' : 'i-term');
-const short = (t) => (t.length > 9 ? t.slice(0, 8) + '…' : t);
+const short = (t) => (t.length > 16 ? t.slice(0, 15) + '…' : t);
 // agent statuses map onto the fleet's three buckets
 const bucket = (st) => (st === 'waiting' || st === 'error' ? 'needs' : st === 'running' ? 'working' : 'recent');
 const subline = (s) => {

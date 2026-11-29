@@ -28,6 +28,26 @@ function makeApp(db, cloudResume) {
 
 const syncBody = (over = {}) => JSON.stringify({ device: 'mac1', ccSessionId: 'cc-9', cwd: '/Users/dev/proj', messages: MSGS, rawLines: RAW, ...over });
 
+test('a synced title (the agent summary) names the session, and a later one updates it', async () => {
+  const db = openDb(':memory:');
+  const { app } = makeApp(db);
+  const a = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ ccSessionId: 'cc-t', title: 'Fix the Razorpay webhook' }) })).json();
+  assert.equal(db.getSession(a.sessionId).title, 'Fix the Razorpay webhook'); // not the chopped first prompt
+  await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ ccSessionId: 'cc-t', title: 'Ship the Razorpay fix' }) });
+  assert.equal(db.getSession(a.sessionId).title, 'Ship the Razorpay fix'); // summary arrived later → adopted
+  await app.close?.();
+});
+
+test('with no summary, the project folder names the session; first prompt is the last resort', async () => {
+  const db = openDb(':memory:');
+  const { app } = makeApp(db);
+  const r = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ ccSessionId: 'cc-nt' }) })).json();
+  assert.equal(db.getSession(r.sessionId).title, 'proj'); // basename of /Users/dev/proj — recognizable
+  const r2 = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ ccSessionId: 'cc-nocwd', cwd: '' }) })).json();
+  assert.equal(db.getSession(r2.sessionId).title, 'Fix the tests'); // no cwd → first prompt
+  await app.close?.();
+});
+
 test('sync stores the session agent (claude default; codex/gemini preserved)', async () => {
   const db = openDb(':memory:');
   const { app } = makeApp(db);
@@ -50,7 +70,7 @@ test('sync creates linked session, messages, jsonl; idempotent re-post', async (
   const s = db.getSession(r1.sessionId);
   assert.equal(s.source, 'link');
   assert.equal(s.cc_session_id, 'cc-9');
-  assert.equal(s.title, 'Fix the tests');
+  assert.equal(s.title, 'proj'); // project folder name (basename of the synced cwd)
   assert.ok(s.cwd.startsWith(workspaceRoot));
   const slug = s.cwd.replaceAll('/', '-');
   const jsonl = path.join(projectsDir, slug, 'cc-9.jsonl');

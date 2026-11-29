@@ -5,6 +5,15 @@ import { parseTranscript } from './parser.js';
 
 const fixture = readFileSync(new URL('./fixtures/basic.jsonl', import.meta.url), 'utf8');
 
+test('extracts the Claude summary as the session name (last wins)', () => {
+  const t = '{"type":"summary","summary":"old"}\n'
+    + '{"type":"summary","summary":"Ask Razorpay-LMS for handoff status"}\n'
+    + '{"type":"user","uuid":"u1","sessionId":"s1","cwd":"/r","message":{"content":"hi"}}\n';
+  const out = parseTranscript(t);
+  assert.equal(out.summary, 'Ask Razorpay-LMS for handoff status');
+  assert.equal(out.sessionId, 's1');
+});
+
 test('parses user text, assistant text, and tool_use; skips sidechain and tool_result', () => {
   const r = parseTranscript(fixture);
   assert.equal(r.sessionId, 'cc-1');

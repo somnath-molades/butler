@@ -50,6 +50,9 @@ export function openDb(path) {
   )`);
 
   return {
+    setTitle(id, title) {
+      db.prepare('UPDATE sessions SET title = ? WHERE id = ?').run(title, id);
+    },
     createSession({ id, title, cwd, source = 'cloud', ccSessionId = null, device = null, agent = 'claude' }) {
       db.prepare('INSERT INTO sessions (id, title, cwd, source, cc_session_id, device, agent) VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(id, title, cwd, source, ccSessionId, device, agent);

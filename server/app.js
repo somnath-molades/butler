@@ -129,12 +129,18 @@ export function buildApp({ db, spawnAgent, token, workspaceRoot, projectsDir = n
     const { device, agent = 'claude', ccSessionId, cwd, messages = [], rawLines = [], title } = req.body ?? {};
     // I1: ccSessionId becomes a directory name, a filename and a CLI arg — keep it a plain id
     if (!ccSessionId || !/^[A-Za-z0-9_-]{3,64}$/.test(ccSessionId)) return reply.code(400).send({ error: 'invalid ccSessionId' });
+    // project folder as the name — but only a real sub-directory, not the home dir (whose basename is
+    // just the username, repeated across every session run from $HOME).
+    const segs = cwd ? cwd.split('/').filter(Boolean) : [];
+    const proj = segs.length >= 3 ? segs[segs.length - 1] : null; // e.g. /Users/x/Documents/fermion-relay
+    const firstUserText = messages.find((m) => m.role === 'user' && m.kind === 'text')?.content?.text;
+    // name priority: the agent's generated summary, then the project folder, then the first prompt
+    const bestName = title || proj || firstUserText?.slice(0, 80) || 'Linked session';
     let session = db.getSessionByCc(ccSessionId);
     if (!session) {
-      const firstUserText = messages.find((m) => m.role === 'user' && m.kind === 'text')?.content?.text;
       session = db.createSession({
         id: randomUUID(),
-        title: title ?? firstUserText?.slice(0, 80) ?? 'Linked session',
+        title: bestName,
         cwd: path.join(workspaceRoot, 'link', ccSessionId),
         source: 'link',
         ccSessionId,
@@ -142,6 +148,10 @@ export function buildApp({ db, spawnAgent, token, workspaceRoot, projectsDir = n
         agent: ['codex', 'gemini'].includes(agent) ? agent : 'claude',
       });
       mkdirSync(session.cwd, { recursive: true });
+    } else if (bestName !== 'Linked session' && bestName !== session.title) {
+      // auto-heal an existing link session's name as better info arrives (safe: titles are all auto-generated)
+      db.setTitle(session.id, bestName);
+      session = db.getSessionByCc(ccSessionId);
     }
     if (projectsDir && rawLines.length) {
       const slugDir = path.join(projectsDir, session.cwd.replaceAll('/', '-'));
