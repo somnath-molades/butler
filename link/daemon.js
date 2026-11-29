@@ -2,7 +2,7 @@
 import { readdirSync, statSync, openSync, readSync, closeSync, readFileSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { parseTranscript } from './parser.js';
+import { parseTranscript, toolLifecycle } from './parser.js';
 import { parseCodexRollout } from './codex-parser.js';
 import { parseGeminiSession } from './gemini-parser.js';
 import { shadowSync } from './shadow.js';
@@ -13,25 +13,8 @@ const CLAUDE = { agent: 'claude', parse: parseTranscript };
 const CODEX = { agent: 'codex', parse: parseCodexRollout };
 
 const ACTIVE_MS = 45000; // a transcript touched within this window = actively being worked on (blue)
-
-// what the session is doing right now, from its recent tool calls — shown as a badge.
-// detects subagents/workflows/artifacts and long-running shells (a browser/automation, a dev server).
-function detectActivity(messages) {
-  let a = null;
-  for (const m of messages) {
-    if (m.kind !== 'tool') continue;
-    const t = m.content?.title || '';
-    if (t.startsWith('Agent') || t.startsWith('Task')) a = 'subagent';
-    else if (t.startsWith('Workflow')) a = 'workflow';
-    else if (t.startsWith('Artifact')) a = 'artifact';
-    else if (t.startsWith('Bash')) {
-      const cmd = t.slice(5).toLowerCase(); // the command, after "Bash:"
-      if (/puppeteer|playwright|chromium|chrome|safari|webkit|selenium|headless/.test(cmd)) a = 'browser';
-      else if (/npm run dev|yarn dev|pnpm dev|vite|next dev|nodemon|http-server|\bserve\b|localhost:|127\.0\.0\.1:|:\d{4}\b/.test(cmd)) a = 'server';
-    }
-  }
-  return a; // the latest notable activity in this batch
-}
+// which running tool wins the badge when several are live (a subagent is more interesting than a shell)
+const ACTIVITY_RANK = ['subagent', 'workflow', 'artifact', 'browser', 'server', 'shell'];
 
 // recursively list *.jsonl under a directory (Codex nests sessions under sessions/<Y>/<M>/<D>/)
 function walkJsonl(dir) {
@@ -307,6 +290,19 @@ export class LinkDaemon {
 
   #sessionFiles = new Map(); // sessionId -> transcript path (for the status heartbeat's recency check)
   #lastStatus = new Map(); // sessionId -> last status sent (only push changes)
+  #pendingTools = new Map(); // sessionId -> Map(toolUseId -> category): notable tools still running
+
+  // fold a batch's tool opens/closes into the session's live set; return the badge (highest-ranked live tool).
+  // a subagent/shell stays "running" from its launch until its tool_result lands — not just the batch it's in.
+  #updateActivity(id, text) {
+    const pend = this.#pendingTools.get(id) ?? new Map();
+    const { opened, closed } = toolLifecycle(text);
+    for (const o of opened) pend.set(o.id, o.cat);
+    for (const tid of closed) pend.delete(tid);
+    this.#pendingTools.set(id, pend);
+    const live = new Set(pend.values());
+    return ACTIVITY_RANK.find((c) => live.has(c)) ?? null;
+  }
 
   // status from recent activity: transcript touched within ACTIVE_MS = actively worked on ("running",
   // blue); otherwise it's quiet ("idle", green) whether the session is open-and-waiting or closed.
@@ -457,7 +453,7 @@ export class LinkDaemon {
           // use fallbackCc (the filename = session id) so tail batches with no parsed sessionId still resolve the name
           title: (source.agent === 'claude' ? this.#rosterNames.get(parsed.sessionId ?? fallbackCc) : null) ?? parsed.summary,
           status: Date.now() - st.mtimeMs < ACTIVE_MS ? 'running' : 'idle', // this batch just arrived → working
-          activity: detectActivity(parsed.messages), // subagent / workflow / artifact, if any
+          activity: source.agent === 'claude' ? this.#updateActivity(parsed.sessionId ?? fallbackCc, text) : undefined, // subagent / shell / browser still running
           messages: parsed.messages,
           rawLines: batch,
         }),

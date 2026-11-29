@@ -19,7 +19,7 @@ const agentIcon = (s) => (s.source === 'link' ? 'i-laptop' : 'i-term');
 const short = (t) => (t.length > 16 ? t.slice(0, 15) + '…' : t);
 // agent statuses map onto the fleet's three buckets
 const bucket = (st) => (st === 'waiting' || st === 'error' ? 'needs' : st === 'running' ? 'working' : 'recent');
-const ACTIVITY = { subagent: '⚡ subagent running', workflow: '⚡ workflow running', artifact: '⚡ building artifact', browser: '🌐 browser running', server: '🖥 server running' };
+const ACTIVITY = { subagent: '⚡ subagent running', workflow: '⚡ workflow running', artifact: '⚡ building artifact', browser: '🌐 browser running', server: '🖥 server running', shell: '🖥 shell running' };
 const subline = (s) => {
   if (s.status === 'running' && ACTIVITY[s.activity]) return ACTIVITY[s.activity];
   if (s.status === 'waiting') return 'Needs your input';
@@ -147,18 +147,24 @@ function handle(m) {
   if (m.kind === 'replay') {
     setStatus(m.session.status);
     for (const msg of m.messages) renderMessage(msg);
+    if (m.session.status === 'running') showThinking();
     scroll();
   } else if (m.kind === 'message') {
     endStream();
+    hideThinking();
     renderMessage(m.message);
+    if (m.message.kind === 'tool') showThinking(); // a tool ran; the agent keeps working after it
     scroll();
   } else if (m.kind === 'chunk') {
+    hideThinking();
     if (!streamEl) { streamEl = agentBubble(); $('messages').append(streamEl); }
     streamEl.querySelector('.txt').textContent += m.text;
     scroll();
   } else if (m.kind === 'status') {
     setStatus(m.status);
+    if (m.status === 'running') showThinking(); else hideThinking();
   } else if (m.kind === 'error') {
+    hideThinking();
     const el = document.createElement('div');
     el.className = 'msg system';
     el.textContent = m.error === 'busy' ? 'Agent is busy — wait for the current turn to finish.' : m.error;
@@ -168,6 +174,23 @@ function handle(m) {
 }
 
 function endStream() { streamEl?.remove(); streamEl = null; }
+
+// a live "something is happening" bubble with rotating gerunds, like Claude's own harness
+const GERUNDS = ['Thinking', 'Pondering', 'Working', 'Noodling', 'Computing', 'Conjuring', 'Ruminating', 'Scheming', 'Tinkering', 'Cooking'];
+let thinkingEl = null, thinkTimer = null;
+function showThinking() {
+  if (thinkingEl) return;
+  thinkingEl = document.createElement('div');
+  thinkingEl.className = 'msg agent thinking';
+  thinkingEl.innerHTML = `<span class="mk mk-chat">${icon('i-butler')}</span><span class="txt"></span>`;
+  const txt = thinkingEl.querySelector('.txt');
+  const roll = () => { txt.textContent = GERUNDS[Math.floor(Math.random() * GERUNDS.length)] + '…'; };
+  roll();
+  thinkTimer = setInterval(roll, 2600);
+  $('messages').append(thinkingEl);
+  scroll();
+}
+function hideThinking() { clearInterval(thinkTimer); thinkTimer = null; thinkingEl?.remove(); thinkingEl = null; }
 
 function agentBubble() {
   const el = document.createElement('div');
@@ -233,6 +256,7 @@ $('send-form').addEventListener('submit', (e) => {
   if (!text || !ws || ws.readyState !== 1) return;
   ws.send(JSON.stringify({ kind: 'prompt', text }));
   $('input').value = '';
+  showThinking(); // show activity the instant the prompt goes, before the agent replies
 });
 
 function esc(s) { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; }

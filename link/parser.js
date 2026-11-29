@@ -1,4 +1,41 @@
 // Parse a Claude Code session transcript (JSONL) into Butler's message shape.
+// what kind of long-running activity a tool call represents (null = not notable / a quick command)
+export function toolCategory(name, input = {}) {
+  if (name === 'Agent' || name === 'Task') return 'subagent';
+  if (name === 'Workflow') return 'workflow';
+  if (name === 'Artifact') return 'artifact';
+  if (name === 'Bash') {
+    const cmd = (input.command || '').toLowerCase();
+    if (/puppeteer|playwright|chromium|chrome|safari|webkit|selenium|headless/.test(cmd)) return 'browser';
+    if (/npm run dev|yarn dev|pnpm dev|vite|next dev|nodemon|http-server|\bserve\b|localhost:|:\d{4}\b/.test(cmd)) return 'server';
+    if (input.run_in_background) return 'shell'; // a persistent background process
+  }
+  return null;
+}
+
+// tool-call lifecycle in a batch: notable tools that OPENED (tool_use) and those that CLOSED (tool_result).
+// Lets the daemon track what is still running per session (subagent/shell/browser live until their result).
+export function toolLifecycle(text) {
+  const opened = [];
+  const closed = [];
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    let o;
+    try { o = JSON.parse(line); } catch { continue; }
+    const content = o.message?.content;
+    if (!Array.isArray(content)) continue;
+    for (const b of content) {
+      if (b.type === 'tool_use') {
+        const cat = toolCategory(b.name, b.input);
+        if (cat && b.id) opened.push({ id: b.id, cat });
+      } else if (b.type === 'tool_result' && b.tool_use_id) {
+        closed.push(b.tool_use_id);
+      }
+    }
+  }
+  return { opened, closed };
+}
+
 // a one-line, human-readable label for a tool call: the bash command, the file, the pattern…
 function toolTitle(name, input = {}) {
   const one = (s) => String(s ?? '').split('\n')[0].trim().slice(0, 100);

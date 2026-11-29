@@ -96,6 +96,8 @@ main {
 .msg.agent .mk-chat { width: 25px; height: 25px; border-radius: 8px; } .msg.agent .mk-chat svg { width: 14px; height: 14px; }
 .msg.agent .txt { font-size: 14px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; padding-top: 2px; min-width: 0; }
 .msg.tool { align-self: flex-start; color: var(--muted); font-size: 12.5px; padding-left: 34px; font-family: ui-monospace, Menlo, monospace; }
+.msg.thinking .txt { color: var(--muted); font-style: italic; animation: think-pulse 1.4s ease-in-out infinite; }
+@keyframes think-pulse { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
 .msg.system { align-self: center; color: var(--err); font-size: 12.5px; text-align: center; max-width: 90%; }
 .msg.permission { align-self: flex-start; margin-left: 34px; background: var(--raise); border: 1px solid color-mix(in srgb, var(--wait) 50%, transparent); border-radius: 14px; padding: 12px; max-width: 86%; box-shadow: var(--shadow-sm); }
 .msg.permission .q { font-size: 13px; font-weight: 600; }

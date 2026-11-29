@@ -285,12 +285,26 @@ test('a freshly-synced session is running (recently active); subagent activity d
   await settle();
   writeFileSync(path.join(proj, 'cc-act.jsonl'),
     '{"type":"user","uuid":"u","sessionId":"cc-act","cwd":"/r","message":{"content":"go"}}\n'
-    + '{"type":"assistant","uuid":"a","sessionId":"cc-act","message":{"content":[{"type":"tool_use","name":"Agent","input":{"description":"sub"}}]}}\n');
+    + '{"type":"assistant","uuid":"a","sessionId":"cc-act","message":{"content":[{"type":"tool_use","id":"t1","name":"Agent","input":{"description":"sub"}}]}}\n');
   await settle();
   daemon.stop();
   const c = calls.find((x) => x.body.ccSessionId === 'cc-act');
   assert.equal(c.body.status, 'running'); // freshly written → actively worked on (blue)
-  assert.equal(c.body.activity, 'subagent'); // Agent tool → subagent badge
+  assert.equal(c.body.activity, 'subagent'); // Agent tool with no result yet → still running
+});
+
+test('a subagent clears once its tool_result lands', async () => {
+  const { proj, calls, daemon } = setup();
+  daemon.start();
+  await settle();
+  const f = path.join(proj, 'cc-done.jsonl');
+  writeFileSync(f, '{"type":"assistant","uuid":"a","sessionId":"cc-done","cwd":"/r","message":{"content":[{"type":"tool_use","id":"t9","name":"Agent","input":{"description":"sub"}}]}}\n');
+  await settle();
+  appendFileSync(f, '{"type":"user","uuid":"b","sessionId":"cc-done","message":{"content":[{"type":"tool_result","tool_use_id":"t9"}]}}\n');
+  await settle();
+  daemon.stop();
+  const last = calls.filter((x) => x.body.ccSessionId === 'cc-done').pop();
+  assert.equal(last.body.activity, null); // result arrived → no longer running
 });
 
 test('a long-running shell (browser automation) is flagged as activity', async () => {
@@ -298,7 +312,7 @@ test('a long-running shell (browser automation) is flagged as activity', async (
   daemon.start();
   await settle();
   writeFileSync(path.join(proj, 'cc-br.jsonl'),
-    '{"type":"assistant","uuid":"a","sessionId":"cc-br","cwd":"/r","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"npx puppeteer open http://localhost:3000"}}]}}\n');
+    '{"type":"assistant","uuid":"a","sessionId":"cc-br","cwd":"/r","message":{"content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"npx puppeteer open http://localhost:3000"}}]}}\n');
   await settle();
   daemon.stop();
   assert.equal(calls.find((x) => x.body.ccSessionId === 'cc-br')?.body.activity, 'browser');
