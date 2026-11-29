@@ -12,6 +12,21 @@ import { shadowSync } from './shadow.js';
 const CLAUDE = { agent: 'claude', parse: parseTranscript };
 const CODEX = { agent: 'codex', parse: parseCodexRollout };
 
+const ACTIVE_MS = 45000; // a transcript touched within this window = actively being worked on (blue)
+
+// what the session is doing right now, from its recent tool calls — shown as a badge
+function detectActivity(messages) {
+  let a = null;
+  for (const m of messages) {
+    if (m.kind !== 'tool') continue;
+    const t = m.content?.title || '';
+    if (t.startsWith('Agent') || t.startsWith('Task')) a = 'subagent';
+    else if (t.startsWith('Workflow')) a = 'workflow';
+    else if (t.startsWith('Artifact')) a = 'artifact';
+  }
+  return a; // the latest notable activity in this batch
+}
+
 // recursively list *.jsonl under a directory (Codex nests sessions under sessions/<Y>/<M>/<D>/)
 function walkJsonl(dir) {
   const out = [];
@@ -84,11 +99,15 @@ export class LinkDaemon {
       console.log(`link: ${this.synced.size} sessions synced · last change ${ago}`);
     }, 30000);
     this.#statusTimer.unref?.();
+    // status heartbeat: re-evaluate recency and push any changes so quiet sessions flip to idle
+    this.#heartbeatTimer = setInterval(() => { this.#heartbeat().catch(() => {}); }, 5000);
+    this.#heartbeatTimer.unref?.();
   }
 
   stop() {
     clearInterval(this.#timer);
     clearInterval(this.#statusTimer);
+    clearInterval(this.#heartbeatTimer);
     this.#saveOffsets();
     this.#ws?.close();
   }
@@ -280,14 +299,34 @@ export class LinkDaemon {
     } catch {}
   }
 
-  // Derive a session's status from the roster: a worker mid-generation → "running" (working, blue);
-  // a worker idle at the prompt (ready, nothing needed from you) or no worker (closed) → "idle" (green),
-  // matching how the fleet shows a ready session. "waiting" (needs you) stays for genuinely blocked/errored.
-  #rosterStatus(sessionId) {
-    const w = this.#rosterWorkers.get(sessionId);
-    if (!w) return 'idle';
-    const marks = Array.isArray(w.firedInteractiveMarks) ? w.firedInteractiveMarks : [];
-    return marks[marks.length - 1]?.kind === 'prompt_idle' ? 'idle' : 'running';
+  #sessionFiles = new Map(); // sessionId -> transcript path (for the status heartbeat's recency check)
+  #lastStatus = new Map(); // sessionId -> last status sent (only push changes)
+
+  // status from recent activity: transcript touched within ACTIVE_MS = actively worked on ("running",
+  // blue); otherwise it's quiet ("idle", green) whether the session is open-and-waiting or closed.
+  #statusFor(sessionId) {
+    const file = this.#sessionFiles.get(sessionId);
+    if (!file) return 'idle';
+    try { if (Date.now() - statSync(file).mtimeMs < ACTIVE_MS) return 'running'; } catch {}
+    return 'idle';
+  }
+
+  #heartbeatTimer;
+  // keep every session's status current even with no new content: re-check recency and push changes
+  async #heartbeat() {
+    const statuses = {};
+    for (const id of this.#sessionFiles.keys()) {
+      const s = this.#statusFor(id);
+      if (this.#lastStatus.get(id) !== s) { statuses[id] = s; this.#lastStatus.set(id, s); }
+    }
+    if (!Object.keys(statuses).length) return;
+    try {
+      await this.fetch(`${this.serverUrl}/api/link/status`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${this.token}` },
+        body: JSON.stringify({ device: this.device, statuses }),
+      });
+    } catch {}
   }
 
   #loadOffsets() {
@@ -399,6 +438,7 @@ export class LinkDaemon {
       if (parsed.sessionId) sessionId = parsed.sessionId;
       if (parsed.cwd) cwd = parsed.cwd;
       if (parsed.sessionId && parsed.cwd) this.cwds.set(parsed.sessionId, parsed.cwd);
+      this.#sessionFiles.set(parsed.sessionId ?? fallbackCc, file); // for the status heartbeat
       const res = await this.fetch(`${this.serverUrl}/api/link/sync`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${this.token}` },
@@ -410,7 +450,8 @@ export class LinkDaemon {
           // your /rename name (from the fleet roster) wins; else Claude's generated summary.
           // use fallbackCc (the filename = session id) so tail batches with no parsed sessionId still resolve the name
           title: (source.agent === 'claude' ? this.#rosterNames.get(parsed.sessionId ?? fallbackCc) : null) ?? parsed.summary,
-          status: source.agent === 'claude' ? this.#rosterStatus(parsed.sessionId ?? fallbackCc) : undefined,
+          status: Date.now() - st.mtimeMs < ACTIVE_MS ? 'running' : 'idle', // this batch just arrived → working
+          activity: detectActivity(parsed.messages), // subagent / workflow / artifact, if any
           messages: parsed.messages,
           rawLines: batch,
         }),
@@ -418,6 +459,7 @@ export class LinkDaemon {
       if (!res.ok) throw new Error(`sync HTTP ${res.status}`);
       this.lastSyncAt = Date.now();
       this.synced.add(parsed.sessionId ?? fallbackCc);
+      this.#lastStatus.set(parsed.sessionId ?? fallbackCc, Date.now() - st.mtimeMs < ACTIVE_MS ? 'running' : 'idle');
       sentThrough += Buffer.byteLength(text, 'utf8');
       state.offset = sentThrough; // advance only past batches the server accepted
     }

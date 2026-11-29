@@ -19,7 +19,9 @@ const agentIcon = (s) => (s.source === 'link' ? 'i-laptop' : 'i-term');
 const short = (t) => (t.length > 16 ? t.slice(0, 15) + '…' : t);
 // agent statuses map onto the fleet's three buckets
 const bucket = (st) => (st === 'waiting' || st === 'error' ? 'needs' : st === 'running' ? 'working' : 'recent');
+const ACTIVITY = { subagent: '⚡ subagent running', workflow: '⚡ workflow running', artifact: '⚡ building artifact' };
 const subline = (s) => {
+  if (s.status === 'running' && ACTIVITY[s.activity]) return ACTIVITY[s.activity];
   if (s.status === 'waiting') return 'Needs your input';
   if (s.status === 'error') return 'Hit an error';
   if (s.status === 'running') return 'Working…';

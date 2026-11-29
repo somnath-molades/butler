@@ -29,6 +29,7 @@ export function openDb(path) {
   if (!sessionCols.includes('device')) db.exec('ALTER TABLE sessions ADD COLUMN device TEXT');
   if (!sessionCols.includes('agent')) db.exec("ALTER TABLE sessions ADD COLUMN agent TEXT NOT NULL DEFAULT 'claude'");
   if (!sessionCols.includes('title_locked')) db.exec('ALTER TABLE sessions ADD COLUMN title_locked INTEGER NOT NULL DEFAULT 0'); // a name the user set: sync won't overwrite it
+  if (!sessionCols.includes('activity')) db.exec('ALTER TABLE sessions ADD COLUMN activity TEXT'); // subagent/workflow/artifact running, if any
   const messageCols = db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
   if (!messageCols.includes('uuid')) db.exec('ALTER TABLE messages ADD COLUMN uuid TEXT');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_uuid ON messages(session_id, uuid) WHERE uuid IS NOT NULL');
@@ -79,6 +80,9 @@ export function openDb(path) {
     },
     setSessionStatus(id, status) {
       db.prepare('UPDATE sessions SET status = ? WHERE id = ?').run(status, id);
+    },
+    setActivity(id, activity) {
+      db.prepare('UPDATE sessions SET activity = ? WHERE id = ?').run(activity ?? null, id);
     },
     addMessage({ sessionId, role, kind, content, uuid = null }) {
       if (uuid) {

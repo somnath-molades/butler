@@ -279,24 +279,18 @@ test('a mid-write (unparseable) roster keeps the last good names — no title re
   assert.ok(forKeep.every((c) => c.body.title === 'Project Butler'), 'name kept across a corrupt roster read');
 });
 
-test('session status is derived from the roster (prompt_idle=waiting, generating=running, absent=idle)', async () => {
-  const { claudeDir, proj, calls, daemon } = setup();
-  mkdirSync(path.join(claudeDir, 'daemon'), { recursive: true });
-  writeFileSync(path.join(claudeDir, 'daemon', 'roster.json'), JSON.stringify({ workers: {
-    a: { sessionId: 'sess-idle', firedInteractiveMarks: [{ kind: 'content_paint' }, { kind: 'prompt_idle' }] },
-    b: { sessionId: 'sess-work', firedInteractiveMarks: [{ kind: 'content_paint' }] },
-  } }));
+test('a freshly-synced session is running (recently active); subagent activity detected from tools', async () => {
+  const { proj, calls, daemon } = setup();
   daemon.start();
   await settle();
-  writeFileSync(path.join(proj, 'sess-idle.jsonl'), '{"type":"user","uuid":"u","sessionId":"sess-idle","cwd":"/r","message":{"content":"hi"}}\n');
-  writeFileSync(path.join(proj, 'sess-work.jsonl'), '{"type":"user","uuid":"u2","sessionId":"sess-work","cwd":"/r","message":{"content":"hi"}}\n');
-  writeFileSync(path.join(proj, 'sess-closed.jsonl'), '{"type":"user","uuid":"u3","sessionId":"sess-closed","cwd":"/r","message":{"content":"hi"}}\n');
+  writeFileSync(path.join(proj, 'cc-act.jsonl'),
+    '{"type":"user","uuid":"u","sessionId":"cc-act","cwd":"/r","message":{"content":"go"}}\n'
+    + '{"type":"assistant","uuid":"a","sessionId":"cc-act","message":{"content":[{"type":"tool_use","name":"Agent","input":{"description":"sub"}}]}}\n');
   await settle();
   daemon.stop();
-  const st = (id) => calls.find((c) => c.body.ccSessionId === id)?.body.status;
-  assert.equal(st('sess-idle'), 'idle'); // prompt_idle → ready/done (green), like the fleet shows it
-  assert.equal(st('sess-work'), 'running'); // generating → working (blue)
-  assert.equal(st('sess-closed'), 'idle'); // not in roster → done (green)
+  const c = calls.find((x) => x.body.ccSessionId === 'cc-act');
+  assert.equal(c.body.status, 'running'); // freshly written → actively worked on (blue)
+  assert.equal(c.body.activity, 'subagent'); // Agent tool → subagent badge
 });
 
 test('roster name resolves via the filename when a batch has no parsed sessionId', async () => {

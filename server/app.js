@@ -126,7 +126,7 @@ export function buildApp({ db, spawnAgent, token, workspaceRoot, projectsDir = n
     return db.createSession({ id, title, cwd });
   });
   app.post('/api/link/sync', async (req, reply) => {
-    const { device, agent = 'claude', ccSessionId, cwd, messages = [], rawLines = [], title, status } = req.body ?? {};
+    const { device, agent = 'claude', ccSessionId, cwd, messages = [], rawLines = [], title, status, activity } = req.body ?? {};
     // I1: ccSessionId becomes a directory name, a filename and a CLI arg — keep it a plain id
     if (!ccSessionId || !/^[A-Za-z0-9_-]{3,64}$/.test(ccSessionId)) return reply.code(400).send({ error: 'invalid ccSessionId' });
     // project folder as the name — but only a real sub-directory, not the home dir (whose basename is
@@ -158,6 +158,7 @@ export function buildApp({ db, spawnAgent, token, workspaceRoot, projectsDir = n
       setStatus(session.id, status);
       session = db.getSessionByCc(ccSessionId);
     }
+    if (activity !== undefined && session.activity !== (activity ?? null)) db.setActivity(session.id, activity);
     if (projectsDir && rawLines.length) {
       const slugDir = path.join(projectsDir, session.cwd.replaceAll('/', '-'));
       mkdirSync(slugDir, { recursive: true });
@@ -176,6 +177,19 @@ export function buildApp({ db, spawnAgent, token, workspaceRoot, projectsDir = n
     const rows = db.listMessages(session.id);
     for (const row of rows.slice(before)) broadcast(session.id, { kind: 'message', message: row });
     return { sessionId: session.id, appended: rows.length - before };
+  });
+
+  // status heartbeat from the daemon: keep every session's status current even with no new messages
+  app.post('/api/link/status', async (req, reply) => {
+    const statuses = req.body?.statuses;
+    if (!statuses || typeof statuses !== 'object') return reply.code(400).send({ error: 'statuses required' });
+    let updated = 0;
+    for (const [cc, status] of Object.entries(statuses)) {
+      if (!['running', 'idle', 'waiting', 'error'].includes(status)) continue;
+      const s = db.getSessionByCc(cc);
+      if (s && s.status !== status) { setStatus(s.id, status); updated++; }
+    }
+    return { updated };
   });
 
   app.get('/api/sessions/:id/messages', async (req, reply) => {
