@@ -46,8 +46,17 @@ function toolTitle(name, input = {}) {
   return detail ? `${name}: ${one(detail)}` : name;
 }
 
+// the tail of a tool_result's output — the last few lines, like the terminal's ⎿ line
+function resultTail(content) {
+  let text = '';
+  if (typeof content === 'string') text = content;
+  else if (Array.isArray(content)) text = content.map((b) => (typeof b === 'string' ? b : b?.text ?? '')).join('');
+  const lines = text.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
+  return lines.slice(-3).map((l) => l.slice(0, 160)).join('\n').slice(0, 400);
+}
+
 export function parseTranscript(text) {
-  const out = { sessionId: undefined, cwd: undefined, summary: undefined, messages: [] };
+  const out = { sessionId: undefined, cwd: undefined, summary: undefined, messages: [], toolResults: [] };
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     let o;
@@ -70,7 +79,12 @@ export function parseTranscript(text) {
       } else if (Array.isArray(content)) {
         const texts = content.filter((b) => b.type === 'text').map((b) => b.text).join('');
         if (texts) out.messages.push({ uuid: o.uuid, role: 'user', kind: 'text', content: { text: texts }, ts });
-        // tool_result-only user lines are plumbing, skipped
+        // tool_result blocks carry a tool's output — attach the tail to its tool message by id
+        for (const b of content) {
+          if (b.type === 'tool_result' && b.tool_use_id) {
+            out.toolResults.push({ id: b.tool_use_id, result: resultTail(b.content), status: b.is_error ? 'error' : 'done' });
+          }
+        }
       }
     } else {
       if (!Array.isArray(content)) continue;
@@ -78,7 +92,8 @@ export function parseTranscript(text) {
         if (b.type === 'text' && b.text) {
           out.messages.push({ uuid: `${o.uuid}:${i}`, role: 'agent', kind: 'text', content: { text: b.text }, ts });
         } else if (b.type === 'tool_use') {
-          out.messages.push({ uuid: `${o.uuid}:${i}`, role: 'agent', kind: 'tool', content: { title: toolTitle(b.name, b.input) }, ts });
+          // key the tool message by the tool_use id so its result can find it later (even a later sync)
+          out.messages.push({ uuid: b.id ?? `${o.uuid}:${i}`, role: 'agent', kind: 'tool', content: { title: toolTitle(b.name, b.input), status: b.input?.run_in_background ? 'background' : 'running' }, ts });
         }
       });
     }

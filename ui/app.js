@@ -199,15 +199,32 @@ function agentBubble() {
   return el;
 }
 
+// append, or replace an earlier node with the same uuid (so a tool-result patch updates in place)
+function put(msg, el) {
+  if (msg.uuid) {
+    el.dataset.uuid = msg.uuid;
+    const old = $('messages').querySelector(`[data-uuid="${CSS.escape(msg.uuid)}"]`);
+    if (old) { old.replaceWith(el); return; }
+  }
+  $('messages').append(el);
+}
+const STATUS_WORD = { running: 'running…', background: '● running in background', done: 'done', error: 'failed' };
+
 function renderMessage(msg) {
   let c;
   try { c = JSON.parse(msg.content); } catch { c = {}; }
   if (msg.kind === 'tool') {
     const el = document.createElement('div');
-    el.className = 'msg tool';
-    el.textContent = `⚙ ${c.title ?? 'tool'}${c.status ? ` · ${c.status}` : ''}`;
-    $('messages').append(el);
-    return;
+    el.className = 'msg toolblock' + (c.status === 'error' ? ' err' : '');
+    const head = document.createElement('div');
+    head.className = 'tb-head';
+    head.textContent = `⏺ ${c.title ?? 'tool'}`;
+    el.append(head);
+    const res = document.createElement('div');
+    res.className = 'tb-res';
+    res.textContent = `⎿ ${c.result || STATUS_WORD[c.status] || 'running…'}`;
+    el.append(res);
+    return put(msg, el);
   }
   if (msg.kind === 'permission') {
     const el = document.createElement('div');
@@ -226,26 +243,23 @@ function renderMessage(msg) {
       actions.append(b);
     });
     el.append(q, actions);
-    $('messages').append(el);
-    return;
+    return put(msg, el);
   }
   if (msg.kind === 'error' || msg.role === 'system') {
     const el = document.createElement('div');
     el.className = 'msg system';
     el.textContent = c.text ?? '';
-    $('messages').append(el);
-    return;
+    return put(msg, el);
   }
   if (msg.role === 'user') {
     const el = document.createElement('div');
     el.className = 'msg user';
     el.textContent = c.text ?? '';
-    $('messages').append(el);
-    return;
+    return put(msg, el);
   }
   const el = agentBubble();
   el.querySelector('.txt').textContent = c.text ?? '';
-  $('messages').append(el);
+  put(msg, el);
 }
 
 function scroll() { const m = $('messages'); m.scrollTop = m.scrollHeight; }

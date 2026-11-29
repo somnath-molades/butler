@@ -126,7 +126,7 @@ export function buildApp({ db, spawnAgent, token, workspaceRoot, projectsDir = n
     return db.createSession({ id, title, cwd });
   });
   app.post('/api/link/sync', async (req, reply) => {
-    const { device, agent = 'claude', ccSessionId, cwd, messages = [], rawLines = [], title, status, activity } = req.body ?? {};
+    const { device, agent = 'claude', ccSessionId, cwd, messages = [], rawLines = [], title, status, activity, toolResults = [] } = req.body ?? {};
     // I1: ccSessionId becomes a directory name, a filename and a CLI arg — keep it a plain id
     if (!ccSessionId || !/^[A-Za-z0-9_-]{3,64}$/.test(ccSessionId)) return reply.code(400).send({ error: 'invalid ccSessionId' });
     // project folder as the name — but only a real sub-directory, not the home dir (whose basename is
@@ -176,6 +176,12 @@ export function buildApp({ db, spawnAgent, token, workspaceRoot, projectsDir = n
     }
     const rows = db.listMessages(session.id);
     for (const row of rows.slice(before)) broadcast(session.id, { kind: 'message', message: row });
+    // attach each tool's output tail to its tool message, and push the update live
+    for (const tr of toolResults) {
+      if (!tr?.id) continue;
+      const row = db.patchTool(session.id, tr.id, { result: tr.result, status: tr.status });
+      if (row) broadcast(session.id, { kind: 'message', message: row });
+    }
     return { sessionId: session.id, appended: rows.length - before };
   });
 

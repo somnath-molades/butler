@@ -459,6 +459,7 @@ export class LinkDaemon {
           status: Date.now() - st.mtimeMs < ACTIVE_MS ? 'running' : 'idle', // this batch just arrived → working
           activity: source.agent === 'claude' ? this.#updateActivity(parsed.sessionId ?? fallbackCc, text) : undefined, // subagent / shell / browser still running
           messages: parsed.messages,
+          toolResults: parsed.toolResults, // output tails to attach to tool messages (⎿ lines)
           rawLines: batch,
         }),
       });

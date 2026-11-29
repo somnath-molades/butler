@@ -28,6 +28,20 @@ function makeApp(db, cloudResume) {
 
 const syncBody = (over = {}) => JSON.stringify({ device: 'mac1', ccSessionId: 'cc-9', cwd: '/Users/dev/proj', messages: MSGS, rawLines: RAW, ...over });
 
+test('a tool_result from a later sync attaches its output tail to the tool message', async () => {
+  const db = openDb(':memory:');
+  const { app } = makeApp(db);
+  const tool = { uuid: 'tu1', role: 'agent', kind: 'tool', content: { title: 'Bash: npm test', status: 'running' } };
+  const r = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ ccSessionId: 'cc-tr', messages: [tool], rawLines: [] }) })).json();
+  // result arrives on a later sync (same tool_use id)
+  await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ ccSessionId: 'cc-tr', messages: [], rawLines: [], toolResults: [{ id: 'tu1', result: '123 passing', status: 'done' }] }) });
+  const msgs = db.listMessages(r.sessionId);
+  const c = JSON.parse(msgs.find((m) => m.uuid === 'tu1').content);
+  assert.equal(c.result, '123 passing');
+  assert.equal(c.status, 'done');
+  await app.close?.();
+});
+
 test('a synced title (the agent summary) names the session, and a later one updates it', async () => {
   const db = openDb(':memory:');
   const { app } = makeApp(db);
@@ -45,6 +59,17 @@ test('with no summary, the project folder names the session; first prompt is the
   assert.equal(db.getSession(r.sessionId).title, 'proj'); // basename of /Users/dev/proj — recognizable
   const r2 = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ ccSessionId: 'cc-nocwd', cwd: '' }) })).json();
   assert.equal(db.getSession(r2.sessionId).title, 'Fix the tests'); // no cwd → first prompt
+  await app.close?.();
+});
+
+test('POST /api/link/status (heartbeat) keeps a session status current without new messages', async () => {
+  const db = openDb(':memory:');
+  const { app } = makeApp(db);
+  const r = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ ccSessionId: 'cc-hb', status: 'running' }) })).json();
+  assert.equal(db.getSession(r.sessionId).status, 'running');
+  const res = await app.inject({ method: 'POST', url: '/api/link/status', headers: AUTH, payload: JSON.stringify({ statuses: { 'cc-hb': 'idle' } }) });
+  assert.equal(res.json().updated, 1);
+  assert.equal(db.getSession(r.sessionId).status, 'idle'); // flipped to idle by the heartbeat
   await app.close?.();
 });
 

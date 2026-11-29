@@ -101,6 +101,16 @@ export function openDb(path) {
     listMessages(sessionId) {
       return db.prepare('SELECT * FROM messages WHERE session_id = ? ORDER BY id').all(sessionId);
     },
+    // merge a tool_result's output/status into its tool message (found by the tool_use id = uuid)
+    patchTool(sessionId, uuid, patch) {
+      const row = db.prepare('SELECT * FROM messages WHERE session_id = ? AND uuid = ?').get(sessionId, uuid);
+      if (!row) return null;
+      let c; try { c = JSON.parse(row.content); } catch { c = {}; }
+      const merged = JSON.stringify({ ...c, ...patch });
+      if (merged === row.content) return null;
+      db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(merged, row.id);
+      return { ...row, content: merged };
+    },
     addPendingLines(sessionId, anchorUuid, lines) {
       const stmt = db.prepare('INSERT INTO pending_lines (session_id, anchor_uuid, line) VALUES (?, ?, ?)');
       const tx = db.transaction((ls) => { for (const l of ls) stmt.run(sessionId, anchorUuid, l); });

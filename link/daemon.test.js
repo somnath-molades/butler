@@ -125,7 +125,7 @@ test('new transcript content syncs parsed messages + raw lines', async () => {
   assert.equal(b.ccSessionId, 'cc-1');
   assert.equal(b.cwd, '/Users/dev/proj');
   assert.equal(b.device, 'mac-test');
-  assert.deepEqual(b.messages.map((m) => m.uuid), ['u1', 'a1:0', 'a1:1']);
+  assert.deepEqual(b.messages.map((m) => m.uuid), ['u1', 'a1:0', 't1']);
   assert.equal(b.rawLines.length, 3);
 });
 
@@ -156,7 +156,7 @@ test('large backlog syncs in multiple batches, order kept', async () => {
   daemon.stop();
   assert.ok(calls.length > 1, `expected multiple batches, got ${calls.length}`);
   const uuids = calls.flatMap((c) => c.body.messages.map((m) => m.uuid));
-  assert.deepEqual(uuids, ['u1', 'a1:0', 'a1:1', 'a2:0']);
+  assert.deepEqual(uuids, ['u1', 'a1:0', 't1', 'a2:0']);
   const raw = calls.flatMap((c) => c.body.rawLines);
   assert.equal(raw.length, 6);
 });
@@ -243,7 +243,7 @@ test('old file that changes later is backfilled from the start', async () => {
   daemon.stop();
   assert.ok(calls.length >= 1);
   const uuids = calls.flatMap((c) => c.body.messages.map((m) => m.uuid));
-  assert.deepEqual(uuids, ['u1', 'a1:0', 'a1:1', 'a2:0']); // full history, not just the tail
+  assert.deepEqual(uuids, ['u1', 'a1:0', 't1', 'a2:0']); // full history, not just the tail
 });
 
 test('a /rename name from the fleet roster becomes the session title', async () => {
