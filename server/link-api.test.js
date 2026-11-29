@@ -48,6 +48,27 @@ test('with no summary, the project folder names the session; first prompt is the
   await app.close?.();
 });
 
+test('rename sets a name that later syncs will not overwrite', async () => {
+  const db = openDb(':memory:');
+  const { app } = makeApp(db);
+  const r = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ ccSessionId: 'cc-rn' }) })).json();
+  const named = (await app.inject({ method: 'POST', url: `/api/sessions/${r.sessionId}/rename`, headers: AUTH, payload: JSON.stringify({ title: 'caveman setup' }) })).json();
+  assert.equal(named.title, 'caveman setup');
+  assert.equal(named.title_locked, 1);
+  await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ ccSessionId: 'cc-rn' }) }); // would auto-heal to 'proj'
+  assert.equal(db.getSession(r.sessionId).title, 'caveman setup'); // user's name preserved
+  await app.close?.();
+});
+
+test('rename rejects an empty title and a missing session', async () => {
+  const db = openDb(':memory:');
+  const { app } = makeApp(db);
+  const r = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ ccSessionId: 'cc-rn2' }) })).json();
+  assert.equal((await app.inject({ method: 'POST', url: `/api/sessions/${r.sessionId}/rename`, headers: AUTH, payload: JSON.stringify({ title: '  ' }) })).statusCode, 400);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/sessions/nope/rename', headers: AUTH, payload: JSON.stringify({ title: 'x' }) })).statusCode, 404);
+  await app.close?.();
+});
+
 test('sync stores the session agent (claude default; codex/gemini preserved)', async () => {
   const db = openDb(':memory:');
   const { app } = makeApp(db);

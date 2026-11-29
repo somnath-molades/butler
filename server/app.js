@@ -148,8 +148,8 @@ export function buildApp({ db, spawnAgent, token, workspaceRoot, projectsDir = n
         agent: ['codex', 'gemini'].includes(agent) ? agent : 'claude',
       });
       mkdirSync(session.cwd, { recursive: true });
-    } else if (bestName !== 'Linked session' && bestName !== session.title) {
-      // auto-heal an existing link session's name as better info arrives (safe: titles are all auto-generated)
+    } else if (!session.title_locked && bestName !== 'Linked session' && bestName !== session.title) {
+      // auto-heal an auto-generated name as better info arrives; never overwrite a name the user set
       db.setTitle(session.id, bestName);
       session = db.getSessionByCc(ccSessionId);
     }
@@ -176,6 +176,14 @@ export function buildApp({ db, spawnAgent, token, workspaceRoot, projectsDir = n
   app.get('/api/sessions/:id/messages', async (req, reply) => {
     if (!db.getSession(req.params.id)) return reply.code(404).send({ error: 'not found' });
     return db.listMessages(req.params.id);
+  });
+
+  app.post('/api/sessions/:id/rename', async (req, reply) => {
+    if (!db.getSession(req.params.id)) return reply.code(404).send({ error: 'not found' });
+    const title = (req.body?.title ?? '').trim();
+    if (!title || title.length > 120) return reply.code(400).send({ error: 'title must be 1–120 characters' });
+    db.renameSession(req.params.id, title);
+    return db.getSession(req.params.id);
   });
 
   async function ensureAgent(id, session) {

@@ -225,6 +225,27 @@ $('send-form').addEventListener('submit', (e) => {
 
 function esc(s) { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; }
 
+// tap the chat title to name the session; the name sticks (sync won't overwrite it)
+$('chat-title').style.cursor = 'pointer';
+$('chat-title').title = 'Tap to rename';
+$('chat-title').addEventListener('click', async () => {
+  if (!currentSession) return;
+  const name = prompt('Name this session', currentSession.title);
+  if (name == null || !name.trim()) return;
+  try {
+    const s = await api(`/api/sessions/${currentSession.id}/rename`, { method: 'POST', body: JSON.stringify({ title: name.trim() }) });
+    currentSession = s;
+    $('chat-title').textContent = s.title;
+  } catch {}
+});
+
 // boot: show home (falls back to sign-in on 401)
 show('home');
 loadHome().catch(() => {});
+// keep the fleet live: re-poll so newly-synced agents appear without a manual refresh
+let refreshing = false;
+setInterval(async () => {
+  if (refreshing) return;
+  refreshing = true;
+  try { await loadHome(); } catch {} finally { refreshing = false; }
+}, 5000);
