@@ -39,6 +39,12 @@ test('a tool_result from a later sync attaches its output tail to the tool messa
   const c = JSON.parse(msgs.find((m) => m.uuid === 'tu1').content);
   assert.equal(c.result, '123 passing');
   assert.equal(c.status, 'done');
+  // a backgrounded tool keeps its 'background' status even though its ack result arrives
+  const bg = { uuid: 'bg1', role: 'agent', kind: 'tool', content: { title: 'Bash: node server.js', status: 'background' } };
+  await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ ccSessionId: 'cc-tr', messages: [bg], rawLines: [] }) });
+  await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ ccSessionId: 'cc-tr', messages: [], rawLines: [], toolResults: [{ id: 'bg1', result: 'running in background', status: 'done' }] }) });
+  const bgc = JSON.parse(db.listMessages(r.sessionId).find((m) => m.uuid === 'bg1').content);
+  assert.equal(bgc.status, 'background');
   await app.close?.();
 });
 

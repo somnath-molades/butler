@@ -106,7 +106,9 @@ export function openDb(path) {
       const row = db.prepare('SELECT * FROM messages WHERE session_id = ? AND uuid = ?').get(sessionId, uuid);
       if (!row) return null;
       let c; try { c = JSON.parse(row.content); } catch { c = {}; }
-      const merged = JSON.stringify({ ...c, ...patch });
+      const next = { ...c, ...patch };
+      if (c.status === 'background') next.status = 'background'; // a bg command's ack result doesn't end it
+      const merged = JSON.stringify(next);
       if (merged === row.content) return null;
       db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(merged, row.id);
       return { ...row, content: merged };
