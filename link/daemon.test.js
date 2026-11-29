@@ -294,7 +294,7 @@ test('session status is derived from the roster (prompt_idle=waiting, generating
   await settle();
   daemon.stop();
   const st = (id) => calls.find((c) => c.body.ccSessionId === id)?.body.status;
-  assert.equal(st('sess-idle'), 'waiting'); // prompt_idle → needs you (yellow)
+  assert.equal(st('sess-idle'), 'idle'); // prompt_idle → ready/done (green), like the fleet shows it
   assert.equal(st('sess-work'), 'running'); // generating → working (blue)
   assert.equal(st('sess-closed'), 'idle'); // not in roster → done (green)
 });

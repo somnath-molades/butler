@@ -280,13 +280,14 @@ export class LinkDaemon {
     } catch {}
   }
 
-  // Derive a session's status from the roster: a running worker that is generating → "running" (working);
-  // a worker idle at the prompt → "waiting" (needs you); no worker (closed) → "idle" (done).
+  // Derive a session's status from the roster: a worker mid-generation → "running" (working, blue);
+  // a worker idle at the prompt (ready, nothing needed from you) or no worker (closed) → "idle" (green),
+  // matching how the fleet shows a ready session. "waiting" (needs you) stays for genuinely blocked/errored.
   #rosterStatus(sessionId) {
     const w = this.#rosterWorkers.get(sessionId);
     if (!w) return 'idle';
     const marks = Array.isArray(w.firedInteractiveMarks) ? w.firedInteractiveMarks : [];
-    return marks[marks.length - 1]?.kind === 'prompt_idle' ? 'waiting' : 'running';
+    return marks[marks.length - 1]?.kind === 'prompt_idle' ? 'idle' : 'running';
   }
 
   #loadOffsets() {
