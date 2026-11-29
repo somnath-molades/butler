@@ -246,6 +246,21 @@ test('old file that changes later is backfilled from the start', async () => {
   assert.deepEqual(uuids, ['u1', 'a1:0', 'a1:1', 'a2:0']); // full history, not just the tail
 });
 
+test('a /rename name from the fleet roster becomes the session title', async () => {
+  const { claudeDir, proj, calls, daemon } = setup();
+  mkdirSync(path.join(claudeDir, 'daemon'), { recursive: true });
+  writeFileSync(path.join(claudeDir, 'daemon', 'roster.json'),
+    JSON.stringify({ workers: { aa: { sessionId: 'sess-xyz', dispatch: { seed: { name: 'Project Butler' } } } } }));
+  daemon.start();
+  await settle();
+  writeFileSync(path.join(proj, 'f.jsonl'), '{"type":"user","uuid":"u1","sessionId":"sess-xyz","cwd":"/r","message":{"content":"hi"}}\n');
+  await settle();
+  daemon.stop();
+  const c = calls.find((x) => x.body.ccSessionId === 'sess-xyz');
+  assert.ok(c, 'synced the session');
+  assert.equal(c.body.title, 'Project Butler'); // the /rename name, not the first prompt
+});
+
 test('with a backfill window, an existing recent session IS synced on startup', async () => {
   const { claudeDir, proj, calls } = setup();
   const daemon = new LinkDaemon({ serverUrl: 'http://x', token: 't', device: 'mac-test', claudeDir, backfillDays: 2, pollMs: 40, fetchImpl: async (url, opts) => { calls.push({ url, body: JSON.parse(opts.body) }); return { ok: true, status: 200, json: async () => ({ sessionId: 'bs', appended: 1 }) }; } });

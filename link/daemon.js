@@ -243,7 +243,25 @@ export class LinkDaemon {
     }
   }
 
+  #rosterNames = new Map(); // sessionId -> the name set via /rename (from the fleet daemon's roster)
+
+  // Read the Claude fleet roster so sessions show the name you gave them with /rename.
+  // Path: <claudeDir>/daemon/roster.json, workers[*].sessionId -> workers[*].dispatch.seed.name
+  #loadRoster() {
+    const names = new Map();
+    try {
+      const roster = JSON.parse(readFileSync(path.join(this.claudeDir, 'daemon', 'roster.json'), 'utf8'));
+      for (const w of Object.values(roster.workers ?? {})) {
+        const id = w?.sessionId;
+        const name = w?.dispatch?.seed?.name;
+        if (id && typeof name === 'string' && name.trim()) names.set(id, name.trim());
+      }
+    } catch {}
+    this.#rosterNames = names;
+  }
+
   async #scanClaude() {
+    this.#loadRoster();
     const projects = path.join(this.claudeDir, 'projects');
     let dirs = [];
     try {
@@ -341,7 +359,8 @@ export class LinkDaemon {
           agent: source.agent,
           ccSessionId: parsed.sessionId ?? fallbackCc,
           cwd: cwd ?? this.cwds.get(parsed.sessionId ?? fallbackCc),
-          title: parsed.summary, // Claude's generated session title, when this batch carries it
+          // your /rename name (from the fleet roster) wins; else Claude's generated summary
+          title: (source.agent === 'claude' ? this.#rosterNames.get(parsed.sessionId) : null) ?? parsed.summary,
           messages: parsed.messages,
           rawLines: batch,
         }),
