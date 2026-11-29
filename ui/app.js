@@ -87,9 +87,9 @@ async function loadHome() {
       g.append(card);
     }
   };
-  group('Needs you', needs, true);
   group('Working', working);
-  group('Recent', recent);
+  group('Needs you', needs, true);
+  group('Done', recent);
 }
 
 $('ask-form').addEventListener('submit', async (e) => {

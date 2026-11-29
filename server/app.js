@@ -126,7 +126,7 @@ export function buildApp({ db, spawnAgent, token, workspaceRoot, projectsDir = n
     return db.createSession({ id, title, cwd });
   });
   app.post('/api/link/sync', async (req, reply) => {
-    const { device, agent = 'claude', ccSessionId, cwd, messages = [], rawLines = [], title } = req.body ?? {};
+    const { device, agent = 'claude', ccSessionId, cwd, messages = [], rawLines = [], title, status } = req.body ?? {};
     // I1: ccSessionId becomes a directory name, a filename and a CLI arg — keep it a plain id
     if (!ccSessionId || !/^[A-Za-z0-9_-]{3,64}$/.test(ccSessionId)) return reply.code(400).send({ error: 'invalid ccSessionId' });
     // project folder as the name — but only a real sub-directory, not the home dir (whose basename is
@@ -151,6 +151,11 @@ export function buildApp({ db, spawnAgent, token, workspaceRoot, projectsDir = n
     } else if (!session.title_locked && bestName !== 'Linked session' && bestName !== session.title) {
       // auto-heal an auto-generated name as better info arrives; never overwrite a name the user set
       db.setTitle(session.id, bestName);
+      session = db.getSessionByCc(ccSessionId);
+    }
+    // live status from the fleet roster: running (working) / waiting (needs you) / idle (done)
+    if (status && ['running', 'waiting', 'idle', 'error'].includes(status) && session.status !== status) {
+      setStatus(session.id, status);
       session = db.getSessionByCc(ccSessionId);
     }
     if (projectsDir && rawLines.length) {

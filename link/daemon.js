@@ -258,21 +258,35 @@ export class LinkDaemon {
   }
 
   #rosterNames = new Map(); // sessionId -> the name set via /rename (from the fleet daemon's roster)
+  #rosterWorkers = new Map(); // sessionId -> the live worker entry (for deriving status)
 
-  // Read the Claude fleet roster so sessions show the name you gave them with /rename.
-  // Path: <claudeDir>/daemon/roster.json, workers[*].sessionId -> workers[*].dispatch.seed.name
+  // Read the Claude fleet roster so sessions show the /rename name and a live status.
+  // Path: <claudeDir>/daemon/roster.json, workers[*].sessionId -> {dispatch.seed.name, firedInteractiveMarks}
   #loadRoster() {
     try {
-      // the fleet rewrites roster.json live; a mid-write read throws — keep the last good names, don't wipe
+      // the fleet rewrites roster.json live; a mid-write read throws — keep the last good state, don't wipe
       const roster = JSON.parse(readFileSync(path.join(this.claudeDir, 'daemon', 'roster.json'), 'utf8'));
       const names = new Map();
+      const workers = new Map();
       for (const w of Object.values(roster.workers ?? {})) {
         const id = w?.sessionId;
+        if (!id) continue;
+        workers.set(id, w);
         const name = w?.dispatch?.seed?.name;
-        if (id && typeof name === 'string' && name.trim()) names.set(id, name.trim());
+        if (typeof name === 'string' && name.trim()) names.set(id, name.trim());
       }
       this.#rosterNames = names; // replace only on a clean parse
+      this.#rosterWorkers = workers;
     } catch {}
+  }
+
+  // Derive a session's status from the roster: a running worker that is generating → "running" (working);
+  // a worker idle at the prompt → "waiting" (needs you); no worker (closed) → "idle" (done).
+  #rosterStatus(sessionId) {
+    const w = this.#rosterWorkers.get(sessionId);
+    if (!w) return 'idle';
+    const marks = Array.isArray(w.firedInteractiveMarks) ? w.firedInteractiveMarks : [];
+    return marks[marks.length - 1]?.kind === 'prompt_idle' ? 'waiting' : 'running';
   }
 
   #loadOffsets() {
@@ -395,6 +409,7 @@ export class LinkDaemon {
           // your /rename name (from the fleet roster) wins; else Claude's generated summary.
           // use fallbackCc (the filename = session id) so tail batches with no parsed sessionId still resolve the name
           title: (source.agent === 'claude' ? this.#rosterNames.get(parsed.sessionId ?? fallbackCc) : null) ?? parsed.summary,
+          status: source.agent === 'claude' ? this.#rosterStatus(parsed.sessionId ?? fallbackCc) : undefined,
           messages: parsed.messages,
           rawLines: batch,
         }),
