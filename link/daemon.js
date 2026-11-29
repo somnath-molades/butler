@@ -297,10 +297,10 @@ export class LinkDaemon {
   #updateActivity(id, text) {
     const pend = this.#pendingTools.get(id) ?? new Map();
     const { opened, closed } = toolLifecycle(text);
-    for (const o of opened) pend.set(o.id, o.cat);
-    for (const tid of closed) pend.delete(tid);
+    for (const o of opened) pend.set(o.id, { cat: o.cat, bg: o.bg });
+    for (const tid of closed) { const e = pend.get(tid); if (e && !e.bg) pend.delete(tid); } // bg stays until idle
     this.#pendingTools.set(id, pend);
-    const live = new Set(pend.values());
+    const live = new Set([...pend.values()].map((e) => e.cat));
     return ACTIVITY_RANK.find((c) => live.has(c)) ?? null;
   }
 
@@ -319,7 +319,11 @@ export class LinkDaemon {
     const statuses = {};
     for (const id of this.#sessionFiles.keys()) {
       const s = this.#statusFor(id);
-      if (this.#lastStatus.get(id) !== s) { statuses[id] = s; this.#lastStatus.set(id, s); }
+      if (this.#lastStatus.get(id) !== s) {
+        statuses[id] = s;
+        this.#lastStatus.set(id, s);
+        if (s === 'idle') this.#pendingTools.delete(id); // quiet session: drop any sticky background shells
+      }
     }
     if (!Object.keys(statuses).length) return;
     try {

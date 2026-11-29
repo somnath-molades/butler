@@ -318,6 +318,19 @@ test('a long-running shell (browser automation) is flagged as activity', async (
   assert.equal(calls.find((x) => x.body.ccSessionId === 'cc-br')?.body.activity, 'browser');
 });
 
+test('a backgrounded shell stays flagged despite its immediate ack result', async () => {
+  const { proj, calls, daemon } = setup();
+  daemon.start();
+  await settle();
+  writeFileSync(path.join(proj, 'cc-bg.jsonl'),
+    '{"type":"assistant","uuid":"a","sessionId":"cc-bg","cwd":"/r","message":{"content":[{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"node server.js","run_in_background":true}}]}}\n'
+    + '{"type":"user","uuid":"b","sessionId":"cc-bg","message":{"content":[{"type":"tool_result","tool_use_id":"b1"}]}}\n');
+  await settle();
+  daemon.stop();
+  const last = calls.filter((x) => x.body.ccSessionId === 'cc-bg').pop();
+  assert.equal(last.body.activity, 'shell'); // the background ack result must NOT clear it
+});
+
 test('roster name resolves via the filename when a batch has no parsed sessionId', async () => {
   const { claudeDir, proj, calls, daemon } = setup();
   mkdirSync(path.join(claudeDir, 'daemon'), { recursive: true });

@@ -27,7 +27,8 @@ export function toolLifecycle(text) {
     for (const b of content) {
       if (b.type === 'tool_use') {
         const cat = toolCategory(b.name, b.input);
-        if (cat && b.id) opened.push({ id: b.id, cat });
+        // a backgrounded command's tool_result is an immediate ack, not its exit — keep it sticky
+        if (cat && b.id) opened.push({ id: b.id, cat, bg: !!b.input?.run_in_background });
       } else if (b.type === 'tool_result' && b.tool_use_id) {
         closed.push(b.tool_use_id);
       }
