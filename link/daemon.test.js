@@ -261,6 +261,40 @@ test('a /rename name from the fleet roster becomes the session title', async () 
   assert.equal(c.body.title, 'Project Butler'); // the /rename name, not the first prompt
 });
 
+test('a mid-write (unparseable) roster keeps the last good names — no title revert', async () => {
+  const { claudeDir, proj, calls, daemon } = setup();
+  const rpath = path.join(claudeDir, 'daemon', 'roster.json');
+  mkdirSync(path.join(claudeDir, 'daemon'), { recursive: true });
+  writeFileSync(rpath, JSON.stringify({ workers: { aa: { sessionId: 'cc-keep', dispatch: { seed: { name: 'Project Butler' } } } } }));
+  daemon.start();
+  await settle();
+  writeFileSync(path.join(proj, 'cc-keep.jsonl'), '{"type":"user","uuid":"u1","sessionId":"cc-keep","cwd":"/r","message":{"content":"hi"}}\n');
+  await settle();
+  writeFileSync(rpath, '{ "workers": { brok'); // fleet mid-write: unparseable
+  appendFileSync(path.join(proj, 'cc-keep.jsonl'), '{"type":"assistant","uuid":"a1","sessionId":"cc-keep","message":{"content":[{"type":"text","text":"ok"}]}}\n');
+  await settle();
+  daemon.stop();
+  const forKeep = calls.filter((x) => x.body.ccSessionId === 'cc-keep');
+  assert.ok(forKeep.length >= 2, 'synced more than once');
+  assert.ok(forKeep.every((c) => c.body.title === 'Project Butler'), 'name kept across a corrupt roster read');
+});
+
+test('roster name resolves via the filename when a batch has no parsed sessionId', async () => {
+  const { claudeDir, proj, calls, daemon } = setup();
+  mkdirSync(path.join(claudeDir, 'daemon'), { recursive: true });
+  writeFileSync(path.join(claudeDir, 'daemon', 'roster.json'),
+    JSON.stringify({ workers: { aa: { sessionId: 'cc-named', dispatch: { seed: { name: 'Project Butler' } } } } }));
+  daemon.start();
+  await settle();
+  // filename IS the session id; this line has no sessionId field (like a tail batch)
+  writeFileSync(path.join(proj, 'cc-named.jsonl'), '{"type":"assistant","uuid":"a1","message":{"content":[{"type":"text","text":"working"}]}}\n');
+  await settle();
+  daemon.stop();
+  const c = calls.find((x) => x.body.ccSessionId === 'cc-named');
+  assert.ok(c, 'synced');
+  assert.equal(c.body.title, 'Project Butler');
+});
+
 test('with a backfill window, an existing recent session IS synced on startup', async () => {
   const { claudeDir, proj, calls } = setup();
   const daemon = new LinkDaemon({ serverUrl: 'http://x', token: 't', device: 'mac-test', claudeDir, backfillDays: 2, pollMs: 40, fetchImpl: async (url, opts) => { calls.push({ url, body: JSON.parse(opts.body) }); return { ok: true, status: 200, json: async () => ({ sessionId: 'bs', appended: 1 }) }; } });
