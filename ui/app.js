@@ -29,6 +29,16 @@ const subline = (s) => {
 
 async function loadHome() {
   const sessions = await api('/api/sessions');
+
+  // sync status: is a laptop daemon connected and streaming? if not, the view may be stale
+  const pill = $('sync-pill');
+  if (pill) {
+    const online = sessions.some((s) => s.deviceOnline);
+    pill.hidden = false;
+    pill.className = 'sync ' + (online ? 'ok' : 'off');
+    pill.textContent = online ? 'Synced' : 'Laptop offline';
+  }
+
   const needs = sessions.filter((s) => bucket(s.status) === 'needs');
   const working = sessions.filter((s) => bucket(s.status) === 'working');
   const recent = sessions.filter((s) => bucket(s.status) === 'recent');

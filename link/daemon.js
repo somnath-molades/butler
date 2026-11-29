@@ -43,6 +43,9 @@ export class LinkDaemon {
   #shadowWarned = new Set();
 
   geminiFiles = new Map(); // gemini sessionId -> its checkpoint JSON path (for --session-file resume)
+  synced = new Set(); // sessionIds pushed to the server (for the status line)
+  lastSyncAt = 0;
+  #statusTimer;
 
   constructor({ serverUrl, token, device, claudeDir, codexDir = null, codexCmd = ['codex'], geminiDir = null, geminiCmd = ['gemini'], backfillDays = 0, pollMs = 3000, fetchImpl = fetch }) {
     this.serverUrl = serverUrl.replace(/\/$/, '');
@@ -72,10 +75,17 @@ export class LinkDaemon {
     this.#timer = setInterval(tick, this.pollMs);
     this.#timer.unref?.();
     tick();
+    // periodic status so the operator can see sync is alive and current
+    this.#statusTimer = setInterval(() => {
+      const ago = this.lastSyncAt ? `${Math.round((Date.now() - this.lastSyncAt) / 1000)}s ago` : 'nothing yet';
+      console.log(`link: ${this.synced.size} sessions synced · last change ${ago}`);
+    }, 30000);
+    this.#statusTimer.unref?.();
   }
 
   stop() {
     clearInterval(this.#timer);
+    clearInterval(this.#statusTimer);
     this.#ws?.close();
   }
 
@@ -368,6 +378,8 @@ export class LinkDaemon {
         }),
       });
       if (!res.ok) throw new Error(`sync HTTP ${res.status}`);
+      this.lastSyncAt = Date.now();
+      this.synced.add(parsed.sessionId ?? fallbackCc);
       sentThrough += Buffer.byteLength(text, 'utf8');
       state.offset = sentThrough; // advance only past batches the server accepted
     }

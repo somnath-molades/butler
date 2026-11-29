@@ -51,6 +51,10 @@ main {
 .bar .nm { font-weight: 800; font-size: 18px; letter-spacing: -0.02em; }
 .bar .sub { font-size: 11.5px; color: var(--muted); font-weight: 500; }
 .bar .sp { flex: 1; }
+.sync { font-size: 11px; font-weight: 600; padding: 3px 9px 3px 7px; border-radius: 20px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.sync::before { content: ''; width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.sync.ok { color: var(--run); background: color-mix(in srgb, var(--run) 13%, transparent); } .sync.ok::before { background: var(--run); }
+.sync.off { color: var(--wait); background: color-mix(in srgb, var(--wait) 15%, transparent); } .sync.off::before { background: var(--wait); }
 .ib { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: var(--mid); background: var(--surface); } .ib svg { width: 18px; }
 .back { width: 32px; height: 34px; display: grid; place-items: center; color: var(--mid); } .back svg { width: 21px; }
 .ag { width: 28px; height: 28px; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); display: grid; place-items: center; color: var(--mid); flex: none; } .ag svg { width: 16px; }
