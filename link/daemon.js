@@ -44,11 +44,14 @@ export class LinkDaemon {
 
   geminiFiles = new Map(); // gemini sessionId -> its checkpoint JSON path (for --session-file resume)
 
-  constructor({ serverUrl, token, device, claudeDir, codexDir = null, codexCmd = ['codex'], geminiDir = null, geminiCmd = ['gemini'], pollMs = 3000, fetchImpl = fetch }) {
+  constructor({ serverUrl, token, device, claudeDir, codexDir = null, codexCmd = ['codex'], geminiDir = null, geminiCmd = ['gemini'], backfillDays = 0, pollMs = 3000, fetchImpl = fetch }) {
     this.serverUrl = serverUrl.replace(/\/$/, '');
     this.token = token;
     this.device = device;
     this.claudeDir = claudeDir;
+    // on startup, backfill sessions touched within this window so the existing fleet shows up
+    // (0 = off: only sync sessions that become active after start, avoiding a full history dump)
+    this.backfillMs = backfillDays * 24 * 60 * 60 * 1000;
     this.codexDir = codexDir; // ~/.codex — when set, Codex sessions are watched too
     this.codexCmd = codexCmd;
     this.geminiDir = geminiDir; // ~/.gemini — when set, Gemini sessions are watched too
@@ -273,8 +276,10 @@ export class LinkDaemon {
     const st = statSync(file);
     let state = this.#files.get(file);
     if (!state) {
-      // files untouched since before the daemon started sync lazily, not in bulk
-      if (st.mtimeMs < this.#startedAt) {
+      // files untouched since before the daemon started sync lazily, not in bulk — unless they fall
+      // inside the backfill window, in which case sync the whole existing session now (show the fleet)
+      const recent = this.backfillMs && Date.now() - st.mtimeMs < this.backfillMs;
+      if (st.mtimeMs < this.#startedAt && !recent) {
         this.#files.set(file, { offset: st.size, skipped: true });
         return;
       }

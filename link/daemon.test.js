@@ -246,6 +246,20 @@ test('old file that changes later is backfilled from the start', async () => {
   assert.deepEqual(uuids, ['u1', 'a1:0', 'a1:1', 'a2:0']); // full history, not just the tail
 });
 
+test('with a backfill window, an existing recent session IS synced on startup', async () => {
+  const { claudeDir, proj, calls } = setup();
+  const daemon = new LinkDaemon({ serverUrl: 'http://x', token: 't', device: 'mac-test', claudeDir, backfillDays: 2, pollMs: 40, fetchImpl: async (url, opts) => { calls.push({ url, body: JSON.parse(opts.body) }); return { ok: true, status: 200, json: async () => ({ sessionId: 'bs', appended: 1 }) }; } });
+  const file = path.join(proj, 'cc-fleet.jsonl');
+  writeFileSync(file, lines.slice(0, 3).join('\n') + '\n');
+  const oneDayAgo = (Date.now() - 86400e3) / 1000; // old, but inside the 2-day window
+  utimesSync(file, oneDayAgo, oneDayAgo);
+  daemon.start();
+  await settle(300);
+  daemon.stop();
+  assert.ok(calls.length >= 1, 'existing recent session backfilled');
+  assert.equal(calls[0].body.ccSessionId, 'cc-1'); // its parsed session id
+});
+
 test('files already old at startup are not synced', async () => {
   const { proj, calls, daemon } = setup();
   const file = path.join(proj, 'cc-old.jsonl');

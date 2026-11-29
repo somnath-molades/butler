@@ -31,6 +31,7 @@ const daemon = new LinkDaemon({
   codexCmd: (process.env.BUTLER_CODEX_CMD ?? 'codex').split(' '),
   geminiDir: watchGemini ? geminiDir : null,
   geminiCmd: (process.env.BUTLER_GEMINI_CMD ?? 'gemini').split(' '),
+  backfillDays: Number(process.env.BUTLER_BACKFILL_DAYS ?? 0), // >0 syncs existing recent sessions on start
 });
 daemon.claudeCmd = (process.env.BUTLER_CLAUDE_CMD ?? 'claude').split(' ');
 if (process.env.BUTLER_CLAUDE_DIR) daemon.claudeEnv = { CLAUDE_CONFIG_DIR: process.env.BUTLER_CLAUDE_DIR };
