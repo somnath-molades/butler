@@ -5,6 +5,17 @@ import { parseTranscript } from './parser.js';
 
 const fixture = readFileSync(new URL('./fixtures/basic.jsonl', import.meta.url), 'utf8');
 
+test('tool calls carry what they did — the bash command, the file path', () => {
+  const t = '{"type":"assistant","uuid":"a1","sessionId":"s","cwd":"/r","message":{"content":['
+    + '{"type":"tool_use","name":"Bash","input":{"command":"git commit -m hi\\nsecond","description":"commit"}},'
+    + '{"type":"tool_use","name":"Edit","input":{"file_path":"server/app.js"}},'
+    + '{"type":"tool_use","name":"AskUserQuestion","input":{}}]}}\n';
+  const m = parseTranscript(t).messages.filter((x) => x.kind === 'tool');
+  assert.equal(m[0].content.title, 'Bash: git commit -m hi'); // the actual command, first line
+  assert.equal(m[1].content.title, 'Edit: server/app.js');
+  assert.equal(m[2].content.title, 'AskUserQuestion'); // no useful input → just the name
+});
+
 test('extracts the Claude summary as the session name (last wins)', () => {
   const t = '{"type":"summary","summary":"old"}\n'
     + '{"type":"summary","summary":"Ask Razorpay-LMS for handoff status"}\n'
@@ -28,7 +39,7 @@ test('parses user text, assistant text, and tool_use; skips sidechain and tool_r
     ],
   );
   assert.equal(r.messages[0].content.text, 'Fix the failing tests');
-  assert.equal(r.messages[2].content.title, 'Bash');
+  assert.equal(r.messages[2].content.title, 'Bash: npm test'); // name + the command it ran
   assert.equal(r.messages[3].content.text, 'All green.');
 });
 

@@ -1,4 +1,13 @@
 // Parse a Claude Code session transcript (JSONL) into Butler's message shape.
+// a one-line, human-readable label for a tool call: the bash command, the file, the pattern…
+function toolTitle(name, input = {}) {
+  const one = (s) => String(s ?? '').split('\n')[0].trim().slice(0, 100);
+  const detail = name === 'Bash'
+    ? (input.command ?? input.description)
+    : (input.file_path ?? input.path ?? input.pattern ?? input.command ?? input.description ?? input.url);
+  return detail ? `${name}: ${one(detail)}` : name;
+}
+
 export function parseTranscript(text) {
   const out = { sessionId: undefined, cwd: undefined, summary: undefined, messages: [] };
   for (const line of text.split('\n')) {
@@ -31,7 +40,7 @@ export function parseTranscript(text) {
         if (b.type === 'text' && b.text) {
           out.messages.push({ uuid: `${o.uuid}:${i}`, role: 'agent', kind: 'text', content: { text: b.text }, ts });
         } else if (b.type === 'tool_use') {
-          out.messages.push({ uuid: `${o.uuid}:${i}`, role: 'agent', kind: 'tool', content: { title: b.name }, ts });
+          out.messages.push({ uuid: `${o.uuid}:${i}`, role: 'agent', kind: 'tool', content: { title: toolTitle(b.name, b.input) }, ts });
         }
       });
     }

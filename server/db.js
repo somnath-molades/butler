@@ -83,7 +83,11 @@ export function openDb(path) {
     addMessage({ sessionId, role, kind, content, uuid = null }) {
       if (uuid) {
         const existing = db.prepare('SELECT * FROM messages WHERE session_id = ? AND uuid = ?').get(sessionId, uuid);
-        if (existing) return existing;
+        if (existing) {
+          // a re-sync can carry richer content for the same message (e.g. a tool call gaining its command) — heal it
+          if (existing.content !== content) { db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(content, existing.id); return { ...existing, content }; }
+          return existing;
+        }
       }
       const { lastInsertRowid } = db
         .prepare('INSERT INTO messages (session_id, role, kind, content, uuid) VALUES (?, ?, ?, ?, ?)')
