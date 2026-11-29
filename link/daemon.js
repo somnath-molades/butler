@@ -14,7 +14,8 @@ const CODEX = { agent: 'codex', parse: parseCodexRollout };
 
 const ACTIVE_MS = 45000; // a transcript touched within this window = actively being worked on (blue)
 
-// what the session is doing right now, from its recent tool calls — shown as a badge
+// what the session is doing right now, from its recent tool calls — shown as a badge.
+// detects subagents/workflows/artifacts and long-running shells (a browser/automation, a dev server).
 function detectActivity(messages) {
   let a = null;
   for (const m of messages) {
@@ -23,6 +24,11 @@ function detectActivity(messages) {
     if (t.startsWith('Agent') || t.startsWith('Task')) a = 'subagent';
     else if (t.startsWith('Workflow')) a = 'workflow';
     else if (t.startsWith('Artifact')) a = 'artifact';
+    else if (t.startsWith('Bash')) {
+      const cmd = t.slice(5).toLowerCase(); // the command, after "Bash:"
+      if (/puppeteer|playwright|chromium|chrome|safari|webkit|selenium|headless/.test(cmd)) a = 'browser';
+      else if (/npm run dev|yarn dev|pnpm dev|vite|next dev|nodemon|http-server|\bserve\b|localhost:|127\.0\.0\.1:|:\d{4}\b/.test(cmd)) a = 'server';
+    }
   }
   return a; // the latest notable activity in this batch
 }

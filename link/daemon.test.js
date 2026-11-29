@@ -293,6 +293,17 @@ test('a freshly-synced session is running (recently active); subagent activity d
   assert.equal(c.body.activity, 'subagent'); // Agent tool → subagent badge
 });
 
+test('a long-running shell (browser automation) is flagged as activity', async () => {
+  const { proj, calls, daemon } = setup();
+  daemon.start();
+  await settle();
+  writeFileSync(path.join(proj, 'cc-br.jsonl'),
+    '{"type":"assistant","uuid":"a","sessionId":"cc-br","cwd":"/r","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"npx puppeteer open http://localhost:3000"}}]}}\n');
+  await settle();
+  daemon.stop();
+  assert.equal(calls.find((x) => x.body.ccSessionId === 'cc-br')?.body.activity, 'browser');
+});
+
 test('roster name resolves via the filename when a batch has no parsed sessionId', async () => {
   const { claudeDir, proj, calls, daemon } = setup();
   mkdirSync(path.join(claudeDir, 'daemon'), { recursive: true });
