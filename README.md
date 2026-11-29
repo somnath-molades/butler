@@ -13,7 +13,7 @@ You need a Linux server with a public IP and a domain name.
 
 2. **Get Butler and configure it.**
    ```bash
-   git clone https://github.com/<you>/butler.git
+   git clone https://github.com/somnath-molades/butler.git
    cd butler
    cp .env.example .env
    # edit .env: set BUTLER_DOMAIN and ACME_EMAIL
