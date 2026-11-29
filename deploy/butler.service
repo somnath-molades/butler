@@ -1,0 +1,14 @@
+[Unit]
+Description=Butler agent hub
+After=network.target
+
+[Service]
+# shortcut: runs as root, single shared workspace; per-user isolation lands in Phase 2
+WorkingDirectory=/srv/butler/app
+EnvironmentFile=/etc/butler.env
+ExecStart=/usr/bin/node server/index.js
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

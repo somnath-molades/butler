@@ -1,0 +1,6 @@
+{"type":"ai-title","aiTitle":"Fix the tests","sessionId":"cc-1"}
+{"type":"user","uuid":"u1","isSidechain":false,"sessionId":"cc-1","cwd":"/Users/dev/proj","timestamp":"2026-11-21T10:00:00Z","message":{"role":"user","content":"Fix the failing tests"}}
+{"type":"assistant","uuid":"a1","isSidechain":false,"sessionId":"cc-1","cwd":"/Users/dev/proj","timestamp":"2026-11-21T10:00:05Z","message":{"role":"assistant","content":[{"type":"text","text":"Looking at the tests now."},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"npm test"}}]}}
+{"type":"user","uuid":"u2","isSidechain":false,"sessionId":"cc-1","cwd":"/Users/dev/proj","timestamp":"2026-11-21T10:00:06Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"3 passing"}]}}
+{"type":"assistant","uuid":"a2","isSidechain":false,"sessionId":"cc-1","cwd":"/Users/dev/proj","timestamp":"2026-11-21T10:00:09Z","message":{"role":"assistant","content":[{"type":"text","text":"All green."}]}}
+{"type":"assistant","uuid":"sc1","isSidechain":true,"sessionId":"cc-1","cwd":"/Users/dev/proj","timestamp":"2026-11-21T10:00:10Z","message":{"role":"assistant","content":[{"type":"text","text":"sidechain noise"}]}}

@@ -1,0 +1,9 @@
+node_modules/
+*.db
+*.db-*
+*.key
+secrets.env
+setup-token.txt
+.env
+data/
+.DS_Store

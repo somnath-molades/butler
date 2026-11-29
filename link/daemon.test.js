@@ -1,0 +1,259 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, readFileSync, utimesSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { LinkDaemon } from './daemon.js';
+
+const fixture = readFileSync(new URL('./fixtures/basic.jsonl', import.meta.url), 'utf8');
+const lines = fixture.trimEnd().split('\n');
+
+function setup() {
+  const claudeDir = mkdtempSync(path.join(tmpdir(), 'butler-claude-'));
+  const proj = path.join(claudeDir, 'projects', '-Users-dev-proj');
+  mkdirSync(proj, { recursive: true });
+  const calls = [];
+  const fetchImpl = async (url, opts) => {
+    calls.push({ url, body: JSON.parse(opts.body) });
+    return { ok: true, status: 200, json: async () => ({ sessionId: 'bs-1', appended: 1 }) };
+  };
+  const daemon = new LinkDaemon({ serverUrl: 'http://x', token: 't', device: 'mac-test', claudeDir, pollMs: 40, fetchImpl });
+  return { claudeDir, proj, calls, daemon };
+}
+
+const settle = (ms = 200) => new Promise((r) => setTimeout(r, ms));
+
+test('applyDownstream splices cloud lines when the local tail matches the anchor', async () => {
+  const { claudeDir, daemon } = setup();
+  const proj = path.join(claudeDir, 'projects', '-Users-dev-work');
+  mkdirSync(proj, { recursive: true });
+  const file = path.join(proj, 'cc-5.jsonl');
+  writeFileSync(file, '{"type":"user","uuid":"A","parentUuid":null}\n{"type":"assistant","uuid":"ANCHOR","parentUuid":"A"}\n');
+  daemon.cwds.set('cc-5', '/Users/dev/work');
+  const cloud = ['{"type":"queue-operation","uuid":null}', '{"type":"user","uuid":"U2","parentUuid":"ANCHOR"}', '{"type":"assistant","uuid":"A2","parentUuid":"U2"}'];
+  const r = daemon.applyDownstream('cc-5', 'ANCHOR', cloud);
+  assert.deepEqual(r, { applied: true });
+  const after = readFileSync(file, 'utf8').trimEnd().split('\n');
+  assert.equal(after.length, 5);
+  assert.match(after[4], /"uuid":"A2"/);
+});
+
+test('applyDownstream refuses and leaves the file untouched on a fork', async () => {
+  const { claudeDir, daemon } = setup();
+  const proj = path.join(claudeDir, 'projects', '-Users-dev-work');
+  mkdirSync(proj, { recursive: true });
+  const file = path.join(proj, 'cc-5.jsonl');
+  const original = '{"type":"assistant","uuid":"DIVERGED","parentUuid":"A"}\n';
+  writeFileSync(file, original);
+  daemon.cwds.set('cc-5', '/Users/dev/work');
+  const r = daemon.applyDownstream('cc-5', 'ANCHOR', ['{"type":"user","uuid":"U2","parentUuid":"ANCHOR"}']);
+  assert.equal(r.applied, false);
+  assert.equal(r.reason, 'forked');
+  assert.equal(readFileSync(file, 'utf8'), original);
+});
+
+test('applyDownstream locates the transcript by filename without cwds (fresh daemon start)', async () => {
+  const { claudeDir, daemon } = setup();
+  const proj = path.join(claudeDir, 'projects', '-Users-dev-fresh');
+  mkdirSync(proj, { recursive: true });
+  const file = path.join(proj, 'cc-7.jsonl');
+  writeFileSync(file, '{"type":"assistant","uuid":"ANCHOR","parentUuid":"A"}\n');
+  // cwds deliberately NOT set — simulates a daemon that just started and hasn't synced yet
+  const r = daemon.applyDownstream('cc-7', 'ANCHOR', ['{"type":"user","uuid":"U9","parentUuid":"ANCHOR"}']);
+  assert.deepEqual(r, { applied: true });
+  assert.match(readFileSync(file, 'utf8'), /"uuid":"U9"/);
+});
+
+test('applyDownstream refuses when the local transcript is missing', async () => {
+  const { daemon } = setup();
+  daemon.cwds.set('cc-missing', '/Users/dev/nowhere');
+  const r = daemon.applyDownstream('cc-missing', 'ANCHOR', ['{"uuid":"x"}']);
+  assert.equal(r.applied, false);
+  assert.match(r.reason, /no local transcript|unknown/);
+});
+
+test('applyDownstream dedupes: re-applying the same lines adds no duplicate', async () => {
+  const { claudeDir, daemon } = setup();
+  const proj = path.join(claudeDir, 'projects', '-Users-dev-work');
+  mkdirSync(proj, { recursive: true });
+  const file = path.join(proj, 'cc-5.jsonl');
+  writeFileSync(file, '{"type":"assistant","uuid":"ANCHOR","parentUuid":"A"}\n');
+  daemon.cwds.set('cc-5', '/Users/dev/work');
+  const cloud = ['{"type":"user","uuid":"U2","parentUuid":"ANCHOR"}', '{"type":"assistant","uuid":"A2","parentUuid":"U2"}'];
+  daemon.applyDownstream('cc-5', 'ANCHOR', cloud);
+  // second delivery: local tail is now A2, not ANCHOR, so it would fork — but the real guard is uuid dedupe.
+  // re-send against the NEW anchor (A2) with overlapping+new lines:
+  const r = daemon.applyDownstream('cc-5', 'A2', [...cloud, '{"type":"assistant","uuid":"A3","parentUuid":"A2"}']);
+  const uuids = readFileSync(file, 'utf8').trimEnd().split('\n').map((l) => { try { return JSON.parse(l).uuid; } catch { return null; } });
+  assert.equal(uuids.filter((u) => u === 'U2').length, 1);
+  assert.equal(uuids.filter((u) => u === 'A2').length, 1);
+  assert.ok(uuids.includes('A3'));
+  assert.equal(r.applied, true);
+});
+
+test('scans do not overlap (reentrancy guard)', async () => {
+  const { proj, daemon } = setup();
+  let active = 0;
+  let maxActive = 0;
+  const realFetch = daemon.fetch;
+  daemon.fetch = async (...a) => {
+    active++; maxActive = Math.max(maxActive, active);
+    await new Promise((r) => setTimeout(r, 60)); // slow sync, longer than pollMs
+    active--;
+    return realFetch(...a);
+  };
+  daemon.pollMs = 20;
+  daemon.start();
+  await settle(100);
+  const file = path.join(proj, 'cc-1.jsonl');
+  writeFileSync(file, lines.slice(0, 3).join('\n') + '\n');
+  await settle(250); // several poll intervals while a slow sync is in flight
+  daemon.stop();
+  assert.equal(maxActive, 1, 'only one scan/sync in flight at a time');
+});
+
+test('new transcript content syncs parsed messages + raw lines', async () => {
+  const { proj, calls, daemon } = setup();
+  daemon.start();
+  await settle();
+  const file = path.join(proj, 'cc-1.jsonl');
+  writeFileSync(file, lines.slice(0, 3).join('\n') + '\n');
+  await settle();
+  daemon.stop();
+  assert.equal(calls.length, 1);
+  const b = calls[0].body;
+  assert.equal(b.ccSessionId, 'cc-1');
+  assert.equal(b.cwd, '/Users/dev/proj');
+  assert.equal(b.device, 'mac-test');
+  assert.deepEqual(b.messages.map((m) => m.uuid), ['u1', 'a1:0', 'a1:1']);
+  assert.equal(b.rawLines.length, 3);
+});
+
+test('appended content sends only new lines; unchanged file sends nothing', async () => {
+  const { proj, calls, daemon } = setup();
+  daemon.start();
+  await settle();
+  const file = path.join(proj, 'cc-1.jsonl');
+  writeFileSync(file, lines.slice(0, 3).join('\n') + '\n');
+  await settle();
+  appendFileSync(file, lines.slice(3).join('\n') + '\n');
+  await settle();
+  await settle();
+  daemon.stop();
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].body.messages.map((m) => m.uuid), ['a2:0']);
+  assert.equal(calls[1].body.rawLines.length, 3);
+});
+
+test('large backlog syncs in multiple batches, order kept', async () => {
+  const { proj, calls, daemon } = setup();
+  daemon.maxBatchBytes = 400; // tiny for test
+  daemon.start();
+  await settle();
+  const file = path.join(proj, 'cc-1.jsonl');
+  writeFileSync(file, lines.join('\n') + '\n'); // ~6 lines, each > 60 bytes
+  await settle(400);
+  daemon.stop();
+  assert.ok(calls.length > 1, `expected multiple batches, got ${calls.length}`);
+  const uuids = calls.flatMap((c) => c.body.messages.map((m) => m.uuid));
+  assert.deepEqual(uuids, ['u1', 'a1:0', 'a1:1', 'a2:0']);
+  const raw = calls.flatMap((c) => c.body.rawLines);
+  assert.equal(raw.length, 6);
+});
+
+test('sync completes without logging an error (post-loop block sees session identity)', async () => {
+  const { proj, daemon } = setup();
+  const errors = [];
+  const realErr = console.error;
+  console.error = (...a) => errors.push(a.join(' '));
+  try {
+    daemon.start();
+    await settle();
+    const file = path.join(proj, 'cc-1.jsonl');
+    writeFileSync(file, lines.slice(0, 3).join('\n') + '\n');
+    await settle();
+    daemon.stop();
+  } finally {
+    console.error = realErr;
+  }
+  assert.deepEqual(errors, [], `sync logged errors: ${errors.join(' | ')}`);
+});
+
+test('handleContinue runs claude in the recorded cwd and reports chunk + done', async () => {
+  const { daemon } = setup();
+  daemon.claudeCmd = ['node', new URL('../server/stub-claude.js', import.meta.url).pathname];
+  daemon.cwds.set('cc-9', tmpdir());
+  const sent = [];
+  await daemon.handleContinue({ turnId: 'T0', sessionId: 'b1', ccSessionId: 'cc-9', text: 'carry on' }, (m) => sent.push(m));
+  assert.deepEqual(sent, [
+    { kind: 'chunk', turnId: 'T0', sessionId: 'b1', text: 'stub-answer:carry on' },
+    { kind: 'done', turnId: 'T0', sessionId: 'b1', newCcSessionId: 'cc-9' },
+  ]);
+});
+
+test('handleContinue reports fail on nonzero exit', async () => {
+  const { daemon } = setup();
+  daemon.claudeCmd = ['node', new URL('../server/stub-claude.js', import.meta.url).pathname];
+  daemon.claudeEnv = { STUB_CLAUDE_FAIL: '1' };
+  daemon.cwds.set('cc-9', tmpdir());
+  const sent = [];
+  await daemon.handleContinue({ turnId: 'T', sessionId: 'b1', ccSessionId: 'cc-9', text: 'x' }, (m) => sent.push(m));
+  assert.equal(sent.at(-1).kind, 'fail');
+  assert.match(sent.at(-1).error, /stub failure/);
+});
+
+test('handleContinue echoes turnId and fails when the session cwd is unknown (I4)', async () => {
+  const { daemon } = setup();
+  daemon.claudeCmd = ['node', new URL('../server/stub-claude.js', import.meta.url).pathname];
+  const sent = [];
+  // cwd was never learned for this ccSessionId -> must fail, not run claude in $HOME
+  await daemon.handleContinue({ turnId: 'T1', sessionId: 'b1', ccSessionId: 'cc-unknown', text: 'x' }, (m) => sent.push(m));
+  assert.equal(sent.at(-1).kind, 'fail');
+  assert.equal(sent.at(-1).turnId, 'T1');
+  assert.match(sent.at(-1).error, /workspace|cwd|unknown/i);
+});
+
+test('handleContinue reports fail on empty output (I7)', async () => {
+  const { daemon } = setup();
+  daemon.claudeCmd = ['node', '-e', 'process.exit(0)'];
+  daemon.cwds.set('cc-9', tmpdir());
+  const sent = [];
+  await daemon.handleContinue({ turnId: 'T2', sessionId: 'b1', ccSessionId: 'cc-9', text: 'x' }, (m) => sent.push(m));
+  assert.equal(sent.at(-1).kind, 'fail');
+});
+
+test('handleContinue rejects a bad ccSessionId (I1)', async () => {
+  const { daemon } = setup();
+  const sent = [];
+  await daemon.handleContinue({ turnId: 'T3', sessionId: 'b1', ccSessionId: '../../../etc', text: 'x' }, (m) => sent.push(m));
+  assert.equal(sent.at(-1).kind, 'fail');
+});
+
+test('old file that changes later is backfilled from the start', async () => {
+  const { proj, calls, daemon } = setup();
+  const file = path.join(proj, 'cc-old.jsonl');
+  writeFileSync(file, lines.slice(0, 3).join('\n') + '\n');
+  const old = (Date.now() - 86400e3) / 1000;
+  utimesSync(file, old, old);
+  daemon.start();
+  await settle();
+  assert.equal(calls.length, 0);
+  appendFileSync(file, lines.slice(3).join('\n') + '\n');
+  await settle(400);
+  daemon.stop();
+  assert.ok(calls.length >= 1);
+  const uuids = calls.flatMap((c) => c.body.messages.map((m) => m.uuid));
+  assert.deepEqual(uuids, ['u1', 'a1:0', 'a1:1', 'a2:0']); // full history, not just the tail
+});
+
+test('files already old at startup are not synced', async () => {
+  const { proj, calls, daemon } = setup();
+  const file = path.join(proj, 'cc-old.jsonl');
+  writeFileSync(file, lines.slice(0, 3).join('\n') + '\n');
+  const old = (Date.now() - 86400e3) / 1000;
+  utimesSync(file, old, old);
+  daemon.start();
+  await settle();
+  daemon.stop();
+  assert.equal(calls.length, 0);
+});

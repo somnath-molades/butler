@@ -1,0 +1,10 @@
+# Butler reverse proxy with automatic HTTPS.
+# Caddy obtains and renews a Let's Encrypt certificate for {$BUTLER_DOMAIN}
+# as long as the domain's A record points here and ports 80/443 are reachable.
+{
+	email {$ACME_EMAIL}
+}
+
+{$BUTLER_DOMAIN} {
+	reverse_proxy butler:3000
+}

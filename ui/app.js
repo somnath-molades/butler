@@ -1,0 +1,230 @@
+const $ = (id) => document.getElementById(id);
+let ws = null;
+let currentSession = null;
+let streamEl = null;
+
+const api = async (path, opts = {}) => {
+  const res = await fetch(path, { credentials: 'same-origin', ...opts, headers: { 'content-type': 'application/json', ...opts.headers } });
+  if (res.status === 401) { showSignIn(); throw new Error('unauthorized'); }
+  return res.json();
+};
+
+function show(view) {
+  for (const v of ['signin', 'home', 'chat']) $(v).hidden = v !== view;
+}
+function showSignIn() { show('signin'); }
+
+const icon = (name) => `<svg class="ic"><use href="#${name}"/></svg>`;
+const agentIcon = (s) => (s.source === 'link' ? 'i-laptop' : 'i-term');
+const short = (t) => (t.length > 9 ? t.slice(0, 8) + '…' : t);
+// agent statuses map onto the fleet's three buckets
+const bucket = (st) => (st === 'waiting' || st === 'error' ? 'needs' : st === 'running' ? 'working' : 'recent');
+const subline = (s) => {
+  if (s.status === 'waiting') return 'Needs your input';
+  if (s.status === 'error') return 'Hit an error';
+  if (s.status === 'running') return 'Working…';
+  if (s.source === 'link') return s.deviceOnline ? 'On your laptop' : 'In the cloud';
+  return 'Idle';
+};
+
+async function loadHome() {
+  const sessions = await api('/api/sessions');
+  const needs = sessions.filter((s) => bucket(s.status) === 'needs');
+  const working = sessions.filter((s) => bucket(s.status) === 'working');
+  const recent = sessions.filter((s) => bucket(s.status) === 'recent');
+
+  const hour = new Date().getHours();
+  const tod = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const parts = [];
+  if (needs.length) parts.push(`<span class="amb">${needs.length} ${needs.length === 1 ? 'agent needs' : 'agents need'} you</span>`);
+  if (working.length) parts.push(`${working.length} working`);
+  $('hello').innerHTML = `${tod}.<br>${parts.length ? parts.join(', ') + '.' : 'Nothing running right now.'}`;
+
+  // rail
+  const rail = $('rail');
+  rail.textContent = '';
+  for (const s of sessions.slice(0, 12)) {
+    const a = document.createElement('button');
+    a.className = 'a';
+    a.innerHTML = `<span class="ring ${s.status}"><span class="in">${icon(agentIcon(s))}</span></span><span class="lb">${esc(short(s.title))}</span>`;
+    a.onclick = () => openSession(s);
+    rail.append(a);
+  }
+  const nw = document.createElement('button');
+  nw.className = 'a new';
+  nw.innerHTML = `<span class="ring"><span class="in">${icon('i-plus')}</span></span><span class="lb">New</span>`;
+  nw.onclick = () => $('ask-input').focus();
+  rail.append(nw);
+
+  // groups
+  const g = $('groups');
+  g.textContent = '';
+  if (!sessions.length) {
+    g.innerHTML = `<div class="empty">No agents yet.<br>Hand Butler a task below to start one.</div>`;
+    return;
+  }
+  const group = (label, list, action) => {
+    if (!list.length) return;
+    const h = document.createElement('div');
+    h.className = 'group-h';
+    h.innerHTML = `${label} <span class="c">${list.length}</span>`;
+    g.append(h);
+    for (const s of list) {
+      const card = document.createElement('button');
+      card.className = 'card' + (action ? ' action' : '');
+      card.innerHTML = `<span class="ag">${icon(agentIcon(s))}</span><div class="b"><div class="t">${esc(s.title)}</div><div class="q">${esc(subline(s))}</div></div><span class="dot ${s.status}" style="margin-top:5px"></span>`;
+      card.onclick = () => openSession(s);
+      g.append(card);
+    }
+  };
+  group('Needs you', needs, true);
+  group('Working', working);
+  group('Recent', recent);
+}
+
+$('ask-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const text = $('ask-input').value.trim();
+  if (!text) return;
+  $('ask-input').value = '';
+  const title = text.length > 48 ? text.slice(0, 47) + '…' : text;
+  const s = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title }) });
+  s.pendingPrompt = text; // sent once the socket is open
+  openSession(s);
+});
+
+function setStatus(status) {
+  const sub = $('chat-sub');
+  const agent = currentSession?.source === 'link' ? 'Linked · ' : '';
+  sub.innerHTML = `${agent}<span class="st-${status}">${status}</span>`;
+}
+
+function openSession(s) {
+  currentSession = s;
+  show('chat');
+  $('chat-title').textContent = s.title;
+  $('chat-icon').innerHTML = icon(agentIcon(s));
+  setStatus(s.status);
+  $('messages').textContent = '';
+  streamEl = null;
+  ws?.close();
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws/${s.id}`);
+  ws.onopen = () => {
+    if (s.pendingPrompt) { ws.send(JSON.stringify({ kind: 'prompt', text: s.pendingPrompt })); s.pendingPrompt = null; }
+  };
+  ws.onmessage = (e) => handle(JSON.parse(e.data));
+  ws.onclose = () => { if (!$('chat').hidden) setStatus('offline'); };
+}
+
+$('back').addEventListener('click', () => {
+  ws?.close();
+  ws = null;
+  currentSession = null;
+  show('home');
+  loadHome();
+});
+
+$('to-settings').addEventListener('click', async () => {
+  // account: sign out (member/owner settings screen is a follow-on)
+  try { await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' }); } catch {}
+  showSignIn();
+});
+
+function handle(m) {
+  if (m.kind === 'replay') {
+    setStatus(m.session.status);
+    for (const msg of m.messages) renderMessage(msg);
+    scroll();
+  } else if (m.kind === 'message') {
+    endStream();
+    renderMessage(m.message);
+    scroll();
+  } else if (m.kind === 'chunk') {
+    if (!streamEl) { streamEl = agentBubble(); $('messages').append(streamEl); }
+    streamEl.querySelector('.txt').textContent += m.text;
+    scroll();
+  } else if (m.kind === 'status') {
+    setStatus(m.status);
+  } else if (m.kind === 'error') {
+    const el = document.createElement('div');
+    el.className = 'msg system';
+    el.textContent = m.error === 'busy' ? 'Agent is busy — wait for the current turn to finish.' : m.error;
+    $('messages').append(el);
+    scroll();
+  }
+}
+
+function endStream() { streamEl?.remove(); streamEl = null; }
+
+function agentBubble() {
+  const el = document.createElement('div');
+  el.className = 'msg agent';
+  el.innerHTML = `<span class="mk mk-chat">${icon('i-butler')}</span><span class="txt"></span>`;
+  return el;
+}
+
+function renderMessage(msg) {
+  let c;
+  try { c = JSON.parse(msg.content); } catch { c = {}; }
+  if (msg.kind === 'tool') {
+    const el = document.createElement('div');
+    el.className = 'msg tool';
+    el.textContent = `⚙ ${c.title ?? 'tool'}${c.status ? ` · ${c.status}` : ''}`;
+    $('messages').append(el);
+    return;
+  }
+  if (msg.kind === 'permission') {
+    const el = document.createElement('div');
+    el.className = 'msg permission';
+    const q = document.createElement('div');
+    q.className = 'q';
+    q.textContent = c.title ?? 'Permission requested';
+    const actions = document.createElement('div');
+    actions.className = 'perm-actions';
+    const opts = c.options?.length ? c.options : [{ optionId: 'allow', name: 'Approve' }];
+    opts.forEach((opt, i) => {
+      const b = document.createElement('button');
+      if (i > 0) b.className = 'secondary';
+      b.textContent = opt.name ?? opt.optionId;
+      b.onclick = () => { ws?.send(JSON.stringify({ kind: 'permission', requestId: c.requestId, optionId: opt.optionId })); actions.remove(); };
+      actions.append(b);
+    });
+    el.append(q, actions);
+    $('messages').append(el);
+    return;
+  }
+  if (msg.kind === 'error' || msg.role === 'system') {
+    const el = document.createElement('div');
+    el.className = 'msg system';
+    el.textContent = c.text ?? '';
+    $('messages').append(el);
+    return;
+  }
+  if (msg.role === 'user') {
+    const el = document.createElement('div');
+    el.className = 'msg user';
+    el.textContent = c.text ?? '';
+    $('messages').append(el);
+    return;
+  }
+  const el = agentBubble();
+  el.querySelector('.txt').textContent = c.text ?? '';
+  $('messages').append(el);
+}
+
+function scroll() { const m = $('messages'); m.scrollTop = m.scrollHeight; }
+
+$('send-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = $('input').value.trim();
+  if (!text || !ws || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({ kind: 'prompt', text }));
+  $('input').value = '';
+});
+
+function esc(s) { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; }
+
+// boot: show home (falls back to sign-in on 401)
+show('home');
+loadHome().catch(() => {});

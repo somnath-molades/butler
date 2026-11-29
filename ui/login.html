@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Butler · Sign in</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="/setup.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-butler" viewBox="0 0 24 24"><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/><circle cx="12" cy="7" r="4"/><path d="M9 20l3-3 3 3"/></symbol>
+</svg>
+
+<main class="card">
+  <header class="brand"><span class="mk"><svg class="ic"><use href="#i-butler"/></svg></span><b>Butler</b></header>
+  <div id="err" class="err" hidden></div>
+
+  <div class="big"><h2>Sign in</h2><p>Enter your Butler password.</p></div>
+  <label class="fld">Password</label>
+  <input class="input" id="pw" type="password" placeholder="your password" autocomplete="current-password" autofocus>
+  <button class="btn" id="go">Sign in</button>
+</main>
+
+<script src="/login.js"></script>
+</body>
+</html>

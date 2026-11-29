@@ -1,0 +1,33 @@
+services:
+  butler:
+    build: .
+    image: butler:local
+    restart: unless-stopped
+    environment:
+      BUTLER_DOMAIN: ${BUTLER_DOMAIN:?set BUTLER_DOMAIN in .env}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - butler-data:/data
+    expose:
+      - "3000"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - butler
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      BUTLER_DOMAIN: ${BUTLER_DOMAIN:?set BUTLER_DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  butler-data:
+  caddy-data:
+  caddy-config:

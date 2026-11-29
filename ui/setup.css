@@ -1,0 +1,54 @@
+/* Butler setup wizard — shares the app's Figtree system. */
+:root {
+  --bg: #f4f4f6; --surface: #ffffff; --field: #f4f4f6; --ink: #0d0d0d; --mid: #3b3b45; --muted: #6b6b78; --faint: #9a9aa6;
+  --line: #eceef2; --line-2: #e3e5eb; --primary: #0d0d0d; --on-primary: #fff; --accent: #4b6ef5; --accent-soft: #eef1ff;
+  --run: #16a34a; --err: #e5484d; --sans: "Figtree", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #151517; --surface: #1f1f22; --field: #2a2a2e; --ink: #ededed; --mid: #c6c6ce; --muted: #9a9aa6; --faint: #6d6d78;
+    --line: #ffffff12; --line-2: #ffffff22; --primary: #fff; --on-primary: #141416; --accent: #8aa2ff; --accent-soft: #232a45; --err: #ff6166; color-scheme: dark; }
+}
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--bg); color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; letter-spacing: -0.006em;
+  min-height: 100dvh; display: grid; place-items: center; padding: max(18px, env(safe-area-inset-left,0px)); }
+svg.ic { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.mono { font-family: ui-monospace, Menlo, monospace; }
+[hidden] { display: none !important; }
+input, button { font-family: inherit; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; width: 100%; max-width: 420px; padding: 22px; display: flex; flex-direction: column; gap: 13px; box-shadow: 0 20px 50px -28px rgba(16,18,24,.4); }
+.brand { display: flex; align-items: center; gap: 10px; }
+.mk { width: 28px; height: 28px; border-radius: 9px; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; } .mk svg { width: 17px; }
+.mk-lg { width: 56px; height: 56px; border-radius: 17px; } .mk-lg svg { width: 28px; } .mk-lg.ok { background: color-mix(in srgb, var(--run) 16%, var(--surface)); color: var(--run); }
+.brand b { font-weight: 800; font-size: 18px; letter-spacing: -0.02em; }
+.err { background: color-mix(in srgb, var(--err) 12%, transparent); color: var(--err); border-radius: 10px; padding: 9px 12px; font-size: 13px; }
+
+.big { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 9px; margin: 6px 0; }
+.big h2 { font-size: 21px; font-weight: 800; letter-spacing: -0.025em; } .big p { color: var(--muted); font-size: 13.5px; line-height: 1.5; max-width: 32ch; }
+h2 { font-size: 21px; font-weight: 800; letter-spacing: -0.025em; } .lede { color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+.fld { font-size: 12.5px; font-weight: 600; color: var(--mid); }
+.input { background: var(--field); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 14px; color: var(--ink); width: 100%; outline: none; display: flex; align-items: center; }
+.input:focus, input.input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.input.mono { font-size: 12.5px; } .input .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copyrow { gap: 8px; } .link { background: none; border: 0; color: var(--accent); cursor: pointer; display: grid; place-items: center; } .link svg { width: 16px; }
+.code { background: var(--field); border: 1px solid var(--line); border-radius: 11px; padding: 11px 12px; font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; line-height: 1.6; color: var(--mid); overflow-x: auto; white-space: pre-wrap; word-break: break-all; }
+.btn { border: 0; border-radius: 13px; padding: 13px; font-size: 14.5px; font-weight: 600; background: var(--primary); color: var(--on-primary); text-align: center; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 9px; text-decoration: none; }
+.btn.ghost { background: transparent; color: var(--muted); } .gbtn-row { gap: 10px; } .gbtn { width: 17px; height: 17px; border-radius: 50%; background: conic-gradient(from -45deg,#ea4335 0 25%,#fbbc05 0 50%,#34a853 0 75%,#4285f4 0); }
+.stepper { display: flex; gap: 6px; } .stepper i { height: 4px; flex: 1; border-radius: 3px; background: var(--line-2); } .stepper i.on { background: var(--accent); } .stepper i.done { background: var(--run); }
+
+.opt { border: 1px solid var(--line); border-radius: 13px; padding: 12px; display: flex; gap: 11px; align-items: flex-start; background: var(--surface); width: 100%; text-align: left; cursor: pointer; margin-bottom: 8px; }
+.opt.sel { border-color: var(--accent); background: var(--accent-soft); }
+.radio { width: 17px; height: 17px; border-radius: 50%; border: 2px solid var(--line-2); margin-top: 1px; flex: none; } .opt.sel .radio { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 42%, transparent 46%); }
+.opt .t { font-size: 13.5px; font-weight: 600; } .opt .t.mono { font-size: 12.5px; font-weight: 500; } .opt .d { font-size: 12px; color: var(--muted); margin-top: 2px; } .opt .b { min-width: 0; }
+.hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+ol.checks { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+ol.checks li { display: flex; gap: 10px; font-size: 13px; line-height: 1.45; color: var(--mid); align-items: flex-start; }
+ol.checks .n { width: 20px; height: 20px; border-radius: 7px; background: var(--field); border: 1px solid var(--line); color: var(--muted); font-size: 11.5px; font-weight: 700; display: grid; place-items: center; flex: none; } ol.checks .n.ok { background: var(--accent); color: #fff; border-color: transparent; } ol.checks .n.ok svg { width: 12px; }
+svg.ic.sm { width: 13px; height: 13px; stroke-width: 2.1; vertical-align: -2px; margin-left: 4px; }
+ol.guide { margin: 2px 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 13px; counter-reset: g; }
+ol.guide > li { display: flex; gap: 11px; align-items: flex-start; }
+ol.guide .n { width: 22px; height: 22px; border-radius: 50%; background: var(--primary); color: var(--on-primary); font-size: 12px; font-weight: 700; display: grid; place-items: center; flex: none; margin-top: 1px; }
+ol.guide .s { min-width: 0; flex: 1; } ol.guide .s b { font-size: 13.5px; font-weight: 600; display: block; }
+ol.guide .s p { font-size: 12.5px; color: var(--muted); line-height: 1.5; margin: 2px 0 0; }
+ol.guide a { color: var(--accent); text-decoration: none; font-weight: 600; white-space: nowrap; } ol.guide a:hover { text-decoration: underline; }
+ol.guide .copyrow { margin-top: 8px; }

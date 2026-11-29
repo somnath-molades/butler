@@ -1,0 +1,162 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { openDb } from './db.js';
+import { buildApp } from './app.js';
+
+const TOKEN = 'test-token';
+const AUTH = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' };
+
+const MSGS = [
+  { uuid: 'u1', role: 'user', kind: 'text', content: { text: 'Fix the tests' }, ts: 't1' },
+  { uuid: 'a1:0', role: 'agent', kind: 'text', content: { text: 'Done.' }, ts: 't2' },
+];
+const RAW = ['{"type":"user","uuid":"u1"}', '{"type":"assistant","uuid":"a1"}'];
+
+function makeApp(db, cloudResume) {
+  const projectsDir = mkdtempSync(path.join(tmpdir(), 'butler-proj-'));
+  const workspaceRoot = mkdtempSync(path.join(tmpdir(), 'butler-ws-'));
+  const app = buildApp({
+    db, token: TOKEN, workspaceRoot, projectsDir,
+    spawnAgent: () => { throw new Error('no cloud agents in these tests'); },
+    cloudResume,
+  });
+  return { app, projectsDir, workspaceRoot };
+}
+
+const syncBody = (over = {}) => JSON.stringify({ device: 'mac1', ccSessionId: 'cc-9', cwd: '/Users/dev/proj', messages: MSGS, rawLines: RAW, ...over });
+
+test('sync stores the session agent (claude default; codex/gemini preserved)', async () => {
+  const db = openDb(':memory:');
+  const { app } = makeApp(db);
+  const def = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ ccSessionId: 'cc-def' }) })).json();
+  assert.equal(db.getSession(def.sessionId).agent, 'claude');
+  const gem = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ ccSessionId: 'cc-gem', agent: 'gemini' }) })).json();
+  assert.equal(db.getSession(gem.sessionId).agent, 'gemini');
+  const cdx = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ ccSessionId: 'cc-cdx', agent: 'codex' }) })).json();
+  assert.equal(db.getSession(cdx.sessionId).agent, 'codex');
+  const bogus = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ ccSessionId: 'cc-bog', agent: 'evil; rm -rf' }) })).json();
+  assert.equal(db.getSession(bogus.sessionId).agent, 'claude'); // unknown agent is not trusted
+  await app.close?.();
+});
+
+test('sync creates linked session, messages, jsonl; idempotent re-post', async () => {
+  const db = openDb(':memory:');
+  const { app, projectsDir, workspaceRoot } = makeApp(db);
+  const r1 = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody() })).json();
+  assert.equal(r1.appended, 2);
+  const s = db.getSession(r1.sessionId);
+  assert.equal(s.source, 'link');
+  assert.equal(s.cc_session_id, 'cc-9');
+  assert.equal(s.title, 'Fix the tests');
+  assert.ok(s.cwd.startsWith(workspaceRoot));
+  const slug = s.cwd.replaceAll('/', '-');
+  const jsonl = path.join(projectsDir, slug, 'cc-9.jsonl');
+  assert.ok(existsSync(jsonl));
+  assert.equal(readFileSync(jsonl, 'utf8').trimEnd().split('\n').length, 2);
+
+  const r2 = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody() })).json();
+  assert.equal(r2.appended, 0);
+  assert.equal(r2.sessionId, r1.sessionId);
+  assert.equal(db.listMessages(r1.sessionId).length, 2);
+  // raw lines are appended per call (resume reads the tail); dedupe of raw is not required in v1
+  await app.close();
+});
+
+test('re-synced raw lines are not duplicated in the VPS transcript', async () => {
+  const db = openDb(':memory:');
+  const { app, projectsDir } = makeApp(db);
+  const { readFileSync, existsSync } = await import('node:fs');
+  await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody() });
+  await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody() }); // backfill re-send
+  const s = db.getSessionByCc('cc-9');
+  const jsonl = path.join(projectsDir, s.cwd.replaceAll('/', '-'), 'cc-9.jsonl');
+  assert.ok(existsSync(jsonl));
+  const lines = readFileSync(jsonl, 'utf8').trimEnd().split('\n');
+  // RAW has 2 distinct lines; a second identical sync must not double them
+  assert.equal(lines.length, RAW.length);
+  await app.close();
+});
+
+test('a cloud turn leaves pending downstream lines for the device', async () => {
+  const db = openDb(':memory:');
+  const workspaceRoot = mkdtempSync(path.join(tmpdir(), 'butler-ws-'));
+  const app = buildApp({
+    db, token: TOKEN, workspaceRoot, projectsDir: mkdtempSync(path.join(tmpdir(), 'butler-proj-')),
+    spawnAgent: () => { throw new Error('unused'); },
+    cloudResume: async ({ onEvent }) => { onEvent({ kind: 'text', text: 'hi' }); return { newCcSessionId: 'cc-9', appendedLines: ['{"type":"user","uuid":"u"}', '{"type":"assistant","uuid":"a"}'], anchorUuid: 'ANCH' }; },
+  });
+  await app.listen({ port: 0, host: '127.0.0.1' });
+  const port = app.server.address().port;
+  const { sessionId } = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody() })).json();
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/${sessionId}?token=${TOKEN}`);
+  await new Promise((r) => (ws.onopen = r));
+  ws.send(JSON.stringify({ kind: 'prompt', text: 'go' }));
+  const t0 = Date.now();
+  while (db.getPendingBySessionForDevice('mac1').length === 0 && Date.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 20));
+  const pend = db.getPendingBySessionForDevice('mac1');
+  assert.equal(pend.length, 1);
+  assert.equal(pend[0].anchorUuid, 'ANCH');
+  assert.equal(pend[0].lines.length, 2);
+  ws.close();
+  await app.close();
+});
+
+test('sync rejects a path-traversal ccSessionId (I1)', async () => {
+  const db = openDb(':memory:');
+  const { app } = makeApp(db);
+  const res = await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ ccSessionId: '../../../etc/x' }) });
+  assert.equal(res.statusCode, 400);
+  assert.equal(db.listSessions().length, 0);
+  await app.close();
+});
+
+test('sync broadcasts new messages to attached ws', async () => {
+  const db = openDb(':memory:');
+  const { app } = makeApp(db);
+  await app.listen({ port: 0, host: '127.0.0.1' });
+  const port = app.server.address().port;
+  const r1 = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody() })).json();
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/${r1.sessionId}?token=${TOKEN}`);
+  const msgs = [];
+  ws.onmessage = (e) => msgs.push(JSON.parse(e.data));
+  await new Promise((r) => (ws.onopen = r));
+  await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody({ messages: [...MSGS, { uuid: 'u2', role: 'user', kind: 'text', content: { text: 'and lint' }, ts: 't3' }] }) });
+  const t0 = Date.now();
+  while (!msgs.some((m) => m.kind === 'message') && Date.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 20));
+  const live = msgs.filter((m) => m.kind === 'message');
+  assert.equal(live.length, 1);
+  assert.equal(JSON.parse(live[0].message.content).text, 'and lint');
+  ws.close();
+  await app.close();
+});
+
+test('prompt on linked session routes to cloudResume and streams', async () => {
+  const db = openDb(':memory:');
+  const calls = [];
+  const cloudResume = async ({ session, text, onEvent }) => {
+    calls.push({ cc: session.cc_session_id, text });
+    onEvent({ kind: 'text', text: `cloud:${text}` });
+    return { newCcSessionId: session.cc_session_id };
+  };
+  const { app } = makeApp(db, cloudResume);
+  await app.listen({ port: 0, host: '127.0.0.1' });
+  const port = app.server.address().port;
+  const r1 = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody() })).json();
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/${r1.sessionId}?token=${TOKEN}`);
+  const msgs = [];
+  ws.onmessage = (e) => msgs.push(JSON.parse(e.data));
+  await new Promise((r) => (ws.onopen = r));
+  ws.send(JSON.stringify({ kind: 'prompt', text: 'continue please' }));
+  const t0 = Date.now();
+  while (!msgs.some((m) => m.kind === 'status' && m.status === 'idle') && Date.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(calls, [{ cc: 'cc-9', text: 'continue please' }]);
+  assert.ok(msgs.some((m) => m.kind === 'chunk' && m.text === 'cloud:continue please'));
+  const all = db.listMessages(r1.sessionId);
+  assert.equal(JSON.parse(all.at(-1).content).text, 'cloud:continue please');
+  assert.equal(all.at(-2) && JSON.parse(all.at(-2).content).text, 'continue please');
+  ws.close();
+  await app.close();
+});

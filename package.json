@@ -1,0 +1,24 @@
+{
+  "name": "phase0",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@agentclientprotocol/sdk": "^2.8.0",
+    "@fastify/static": "^10.1.12",
+    "@fastify/websocket": "^11.3.7",
+    "@zed-industries/claude-code-acp": "^0.16.2",
+    "better-sqlite3": "^13.2.0",
+    "fastify": "^5.12.8"
+  }
+}
