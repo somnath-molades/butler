@@ -1,3 +1,5 @@
+import { mdToHtml } from './md.js';
+
 const $ = (id) => document.getElementById(id);
 let ws = null;
 let currentSession = null;
@@ -226,6 +228,13 @@ function renderMessage(msg) {
     el.append(res);
     return put(msg, el);
   }
+  if (msg.kind === 'thinking') {
+    const el = document.createElement('details');
+    el.className = 'msg think';
+    el.innerHTML = '<summary>💭 Thinking</summary><div class="tk"></div>';
+    el.querySelector('.tk').textContent = c.text ?? '';
+    return put(msg, el);
+  }
   if (msg.kind === 'permission') {
     const el = document.createElement('div');
     el.className = 'msg permission';
@@ -258,7 +267,7 @@ function renderMessage(msg) {
     return put(msg, el);
   }
   const el = agentBubble();
-  el.querySelector('.txt').textContent = c.text ?? '';
+  el.querySelector('.txt').innerHTML = mdToHtml(c.text ?? ''); // render Markdown like Claude/ChatGPT
   put(msg, el);
 }
 

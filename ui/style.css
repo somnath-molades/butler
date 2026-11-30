@@ -100,6 +100,19 @@ main {
 .msg.toolblock .tb-head { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msg.toolblock .tb-res { color: var(--muted); white-space: pre-wrap; word-break: break-word; padding-left: 11px; }
 .msg.toolblock.err .tb-res { color: var(--err); }
+/* markdown inside agent messages — Claude/ChatGPT look */
+.msg.agent .txt p { margin: 0 0 8px; } .msg.agent .txt p:last-child { margin-bottom: 0; }
+.msg.agent .txt h1, .msg.agent .txt h2, .msg.agent .txt h3, .msg.agent .txt h4 { font-size: 15px; font-weight: 700; margin: 10px 0 6px; letter-spacing: -0.01em; }
+.msg.agent .txt ul, .msg.agent .txt ol { margin: 4px 0 8px; padding-left: 20px; }
+.msg.agent .txt li { margin: 2px 0; }
+.msg.agent .txt code { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
+.msg.agent .txt pre { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; overflow-x: auto; margin: 6px 0; }
+.msg.agent .txt pre code { background: none; padding: 0; font-size: 12px; line-height: 1.5; }
+.msg.agent .txt a { color: var(--accent); }
+/* collapsible extended-thinking peek */
+.msg.think { align-self: flex-start; margin-left: 34px; max-width: 88%; font-size: 12px; }
+.msg.think summary { cursor: pointer; list-style: none; color: var(--faint); font-style: italic; } .msg.think summary::-webkit-details-marker { display: none; }
+.msg.think .tk { white-space: pre-wrap; word-break: break-word; margin-top: 6px; padding-left: 10px; border-left: 2px solid var(--line-2); color: var(--muted); font-style: italic; }
 .msg.thinking .txt { color: var(--muted); font-style: italic; animation: think-pulse 1.4s ease-in-out infinite; }
 @keyframes think-pulse { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
 .msg.system { align-self: center; color: var(--err); font-size: 12.5px; text-align: center; max-width: 90%; }

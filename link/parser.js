@@ -89,8 +89,12 @@ export function parseTranscript(text) {
     } else {
       if (!Array.isArray(content)) continue;
       content.forEach((b, i) => {
-        if (b.type === 'text' && b.text) {
+        if (b.type === 'text' && b.text?.trim()) {
           out.messages.push({ uuid: `${o.uuid}:${i}`, role: 'agent', kind: 'text', content: { text: b.text }, ts });
+        } else if (b.type === 'thinking' && b.thinking?.trim()) {
+          // show extended-thinking as a collapsible peek (was skipped → looked blank); cap size
+          // shortcut: first 400 chars only, not the full chain; raise if users want the whole thing
+          out.messages.push({ uuid: `${o.uuid}:${i}`, role: 'agent', kind: 'thinking', content: { text: b.thinking.trim().slice(0, 400) }, ts });
         } else if (b.type === 'tool_use') {
           // key the tool message by the tool_use id so its result can find it later (even a later sync)
           out.messages.push({ uuid: b.id ?? `${o.uuid}:${i}`, role: 'agent', kind: 'tool', content: { title: toolTitle(b.name, b.input), status: b.input?.run_in_background ? 'background' : 'running' }, ts });

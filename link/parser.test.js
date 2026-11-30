@@ -34,6 +34,15 @@ test('a backgrounded tool_use is marked background, and an errored result flags 
   assert.equal(out.toolResults[0].status, 'error');
 });
 
+test('extended-thinking becomes a thinking message; blank text is skipped', () => {
+  const t = '{"type":"assistant","uuid":"a","sessionId":"s","cwd":"/r","message":{"content":['
+    + '{"type":"thinking","thinking":"weigh the edge case"},'
+    + '{"type":"text","text":"   "},'
+    + '{"type":"text","text":"Here is the answer"}]}}\n';
+  const out = parseTranscript(t);
+  assert.deepEqual(out.messages.map((m) => [m.kind, m.content.text]), [['thinking', 'weigh the edge case'], ['text', 'Here is the answer']]);
+});
+
 test('extracts the Claude summary as the session name (last wins)', () => {
   const t = '{"type":"summary","summary":"old"}\n'
     + '{"type":"summary","summary":"Ask Razorpay-LMS for handoff status"}\n'
