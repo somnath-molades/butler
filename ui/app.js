@@ -254,6 +254,12 @@ function renderMessage(msg) {
     el.append(q, actions);
     return put(msg, el);
   }
+  if (msg.kind === 'note') {
+    const el = document.createElement('div');
+    el.className = 'msg note';
+    el.textContent = c.text ?? '';
+    return put(msg, el);
+  }
   if (msg.kind === 'error' || msg.role === 'system') {
     const el = document.createElement('div');
     el.className = 'msg system';

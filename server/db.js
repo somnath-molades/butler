@@ -42,6 +42,14 @@ export function openDb(path) {
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`);
 
+  // prompts sent while the laptop was asleep — run in order when its daemon reconnects
+  db.exec(`CREATE TABLE IF NOT EXISTS queued_prompts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+
   // v2b: transcript lines a cloud turn produced, waiting to be spliced into the laptop
   db.exec(`CREATE TABLE IF NOT EXISTS pending_lines (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -112,6 +120,15 @@ export function openDb(path) {
       if (merged === row.content) return null;
       db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(merged, row.id);
       return { ...row, content: merged };
+    },
+    enqueuePrompt(sessionId, text) {
+      db.prepare('INSERT INTO queued_prompts (session_id, text) VALUES (?, ?)').run(sessionId, text);
+    },
+    listQueuedForDevice(device) {
+      return db.prepare('SELECT q.id, q.session_id AS sessionId, q.text FROM queued_prompts q JOIN sessions s ON s.id = q.session_id WHERE s.device = ? ORDER BY q.id').all(device);
+    },
+    deleteQueued(id) {
+      db.prepare('DELETE FROM queued_prompts WHERE id = ?').run(id);
     },
     addPendingLines(sessionId, anchorUuid, lines) {
       const stmt = db.prepare('INSERT INTO pending_lines (session_id, anchor_uuid, line) VALUES (?, ?, ?)');

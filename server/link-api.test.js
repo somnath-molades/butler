@@ -68,6 +68,18 @@ test('with no summary, the project folder names the session; first prompt is the
   await app.close?.();
 });
 
+test('prompts queue per device and come back in order (laptop-asleep path)', async () => {
+  const db = openDb(':memory:');
+  const s = db.createSession({ id: 's1', title: 't', cwd: '/c', source: 'link', ccSessionId: 'cc-q', device: 'mac1' });
+  db.enqueuePrompt(s.id, 'first');
+  db.enqueuePrompt(s.id, 'second');
+  const q = db.listQueuedForDevice('mac1');
+  assert.deepEqual(q.map((x) => x.text), ['first', 'second']);
+  assert.equal(db.listQueuedForDevice('other').length, 0); // scoped to the device
+  db.deleteQueued(q[0].id);
+  assert.deepEqual(db.listQueuedForDevice('mac1').map((x) => x.text), ['second']);
+});
+
 test('POST /api/link/status (heartbeat) keeps a session status current without new messages', async () => {
   const db = openDb(':memory:');
   const { app } = makeApp(db);
@@ -152,26 +164,41 @@ test('re-synced raw lines are not duplicated in the VPS transcript', async () =>
   await app.close();
 });
 
-test('a cloud turn leaves pending downstream lines for the device', async () => {
+test('laptop offline with cloud available runs in the cloud, not queued', async () => {
   const db = openDb(':memory:');
-  const workspaceRoot = mkdtempSync(path.join(tmpdir(), 'butler-ws-'));
-  const app = buildApp({
-    db, token: TOKEN, workspaceRoot, projectsDir: mkdtempSync(path.join(tmpdir(), 'butler-proj-')),
-    spawnAgent: () => { throw new Error('unused'); },
-    cloudResume: async ({ onEvent }) => { onEvent({ kind: 'text', text: 'hi' }); return { newCcSessionId: 'cc-9', appendedLines: ['{"type":"user","uuid":"u"}', '{"type":"assistant","uuid":"a"}'], anchorUuid: 'ANCH' }; },
-  });
+  const calls = [];
+  const cloudResume = async ({ session, text, onEvent }) => { calls.push(text); onEvent({ kind: 'text', text: `cloud:${text}` }); return { newCcSessionId: session.cc_session_id }; };
+  const { app } = makeApp(db, cloudResume);
+  await app.listen({ port: 0, host: '127.0.0.1' });
+  const port = app.server.address().port;
+  const r = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody() })).json();
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/${r.sessionId}?token=${TOKEN}`);
+  const msgs = []; ws.onmessage = (e) => msgs.push(JSON.parse(e.data));
+  await new Promise((res) => (ws.onopen = res));
+  ws.send(JSON.stringify({ kind: 'prompt', text: 'continue please' }));
+  const t0 = Date.now();
+  while (!msgs.some((m) => m.kind === 'status' && m.status === 'idle') && Date.now() - t0 < 3000) await new Promise((res) => setTimeout(res, 20));
+  assert.deepEqual(calls, ['continue please']); // ran in cloud, under the subscription
+  assert.ok(msgs.some((m) => m.kind === 'chunk' && m.text === 'cloud:continue please'));
+  assert.equal(db.listQueuedForDevice('mac1').length, 0); // not queued
+  ws.close();
+  await app.close();
+});
+
+test('a prompt with the laptop offline AND no cloud is queued and the user is told', async () => {
+  const db = openDb(':memory:');
+  const { app } = makeApp(db);
   await app.listen({ port: 0, host: '127.0.0.1' });
   const port = app.server.address().port;
   const { sessionId } = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody() })).json();
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/${sessionId}?token=${TOKEN}`);
+  const msgs = []; ws.onmessage = (e) => msgs.push(JSON.parse(e.data));
   await new Promise((r) => (ws.onopen = r));
-  ws.send(JSON.stringify({ kind: 'prompt', text: 'go' }));
+  ws.send(JSON.stringify({ kind: 'prompt', text: 'do the thing' }));
   const t0 = Date.now();
-  while (db.getPendingBySessionForDevice('mac1').length === 0 && Date.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 20));
-  const pend = db.getPendingBySessionForDevice('mac1');
-  assert.equal(pend.length, 1);
-  assert.equal(pend[0].anchorUuid, 'ANCH');
-  assert.equal(pend[0].lines.length, 2);
+  while (db.listQueuedForDevice('mac1').length === 0 && Date.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(db.listQueuedForDevice('mac1').map((x) => x.text), ['do the thing']); // not lost
+  assert.ok(msgs.some((m) => m.kind === 'message' && JSON.parse(m.message.content).text.includes('Queued'))); // user told
   ws.close();
   await app.close();
 });
@@ -205,30 +232,27 @@ test('sync broadcasts new messages to attached ws', async () => {
   await app.close();
 });
 
-test('prompt on linked session routes to cloudResume and streams', async () => {
+test('a queued prompt runs the moment the laptop reconnects', async () => {
   const db = openDb(':memory:');
-  const calls = [];
-  const cloudResume = async ({ session, text, onEvent }) => {
-    calls.push({ cc: session.cc_session_id, text });
-    onEvent({ kind: 'text', text: `cloud:${text}` });
-    return { newCcSessionId: session.cc_session_id };
-  };
-  const { app } = makeApp(db, cloudResume);
+  const { app } = makeApp(db);
   await app.listen({ port: 0, host: '127.0.0.1' });
   const port = app.server.address().port;
   const r1 = (await app.inject({ method: 'POST', url: '/api/link/sync', headers: AUTH, payload: syncBody() })).json();
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/${r1.sessionId}?token=${TOKEN}`);
-  const msgs = [];
-  ws.onmessage = (e) => msgs.push(JSON.parse(e.data));
-  await new Promise((r) => (ws.onopen = r));
-  ws.send(JSON.stringify({ kind: 'prompt', text: 'continue please' }));
-  const t0 = Date.now();
-  while (!msgs.some((m) => m.kind === 'status' && m.status === 'idle') && Date.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(calls, [{ cc: 'cc-9', text: 'continue please' }]);
-  assert.ok(msgs.some((m) => m.kind === 'chunk' && m.text === 'cloud:continue please'));
-  const all = db.listMessages(r1.sessionId);
-  assert.equal(JSON.parse(all.at(-1).content).text, 'cloud:continue please');
-  assert.equal(all.at(-2) && JSON.parse(all.at(-2).content).text, 'continue please');
-  ws.close();
+  const chat = new WebSocket(`ws://127.0.0.1:${port}/ws/${r1.sessionId}?token=${TOKEN}`);
+  const got = []; chat.onmessage = (e) => got.push(JSON.parse(e.data));
+  await new Promise((r) => (chat.onopen = r));
+  chat.send(JSON.stringify({ kind: 'prompt', text: 'resume this' })); // laptop offline → queued
+  let t0 = Date.now();
+  while (db.listQueuedForDevice('mac1').length === 0 && Date.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 20));
+  // laptop wakes: its daemon connects, says hello, and answers the continue it receives
+  const daemon = new WebSocket(`ws://127.0.0.1:${port}/ws/link?token=${TOKEN}`);
+  daemon.onmessage = (e) => { const m = JSON.parse(e.data); if (m.kind === 'continue') { daemon.send(JSON.stringify({ kind: 'chunk', turnId: m.turnId, sessionId: m.sessionId, text: `ran:${m.text}` })); daemon.send(JSON.stringify({ kind: 'done', turnId: m.turnId, sessionId: m.sessionId })); } };
+  await new Promise((r) => (daemon.onopen = r));
+  daemon.send(JSON.stringify({ kind: 'hello', device: 'mac1' }));
+  t0 = Date.now();
+  while (!got.some((m) => m.kind === 'chunk') && Date.now() - t0 < 3000) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(got.some((m) => m.kind === 'chunk' && m.text === 'ran:resume this')); // the queued turn actually ran
+  assert.equal(db.listQueuedForDevice('mac1').length, 0); // and cleared
+  chat.close(); daemon.close();
   await app.close();
 });

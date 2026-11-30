@@ -116,6 +116,7 @@ main {
 .msg.thinking .txt { color: var(--muted); font-style: italic; animation: think-pulse 1.4s ease-in-out infinite; }
 @keyframes think-pulse { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
 .msg.system { align-self: center; color: var(--err); font-size: 12.5px; text-align: center; max-width: 90%; }
+.msg.note { align-self: center; color: var(--muted); font-size: 12px; text-align: center; max-width: 90%; background: var(--surface); padding: 6px 12px; border-radius: 10px; }
 .msg.permission { align-self: flex-start; margin-left: 34px; background: var(--raise); border: 1px solid color-mix(in srgb, var(--wait) 50%, transparent); border-radius: 14px; padding: 12px; max-width: 86%; box-shadow: var(--shadow-sm); }
 .msg.permission .q { font-size: 13px; font-weight: 600; }
 .perm-actions { display: flex; gap: 8px; margin-top: 11px; }

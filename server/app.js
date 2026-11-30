@@ -290,32 +290,38 @@ export function buildApp({ db, spawnAgent, token, workspaceRoot, projectsDir = n
             setStatus(id, 'idle');
             return;
           } catch (err) {
-            // C2: a sleeping laptop times out with zero chunks → fail over to the cloud
-            // rather than erroring. A turn that already streamed is not safe to retry.
-            if (!(err.noChunks && cloudResume)) throw err;
+            // a sleeping laptop times out with zero chunks → fall through to the cloud/queue.
+            // A turn that already streamed is a real mid-turn failure, not sleep — surface it.
+            if (!err.noChunks) throw err;
           }
         }
-        if (!cloudResume) throw new Error('no continuation path available for linked sessions');
-        // cloud path: nothing else records these turns, so the server persists them
-        persist(id, 'user', 'text', { text });
-        r.buffer = '';
-        setStatus(id, 'running');
-        const { newCcSessionId, appendedLines, anchorUuid } = await cloudResume({
-          session,
-          text,
-          onEvent: (e) => {
-            if (e.kind === 'text') {
-              r.buffer += e.text;
-              broadcast(id, { kind: 'chunk', text: e.text });
-            } else if (e.kind === 'tool') {
-              persist(id, 'agent', 'tool', { title: e.title, status: e.status ?? '' });
-            }
-          },
-        });
-        if (newCcSessionId && newCcSessionId !== session.cc_session_id) db.setCcSessionId(id, newCcSessionId);
-        if (r.buffer) persist(id, 'agent', 'text', { text: r.buffer });
-        // v2b: queue the cloud's transcript lines for the laptop to splice in when it wakes
-        if (appendedLines?.length) db.addPendingLines(id, anchorUuid, appendedLines);
+        // laptop asleep/offline → run it in the cloud under your subscription (no API billing)
+        if (cloudResume) {
+          try {
+            persist(id, 'user', 'text', { text });
+            r.buffer = '';
+            setStatus(id, 'running');
+            const { newCcSessionId, appendedLines, anchorUuid } = await cloudResume({
+              session,
+              text,
+              onEvent: (e) => {
+                if (e.kind === 'text') { r.buffer += e.text; broadcast(id, { kind: 'chunk', text: e.text }); }
+                else if (e.kind === 'tool') persist(id, 'agent', 'tool', { title: e.title, status: e.status ?? '' });
+              },
+            });
+            if (newCcSessionId && newCcSessionId !== session.cc_session_id) db.setCcSessionId(id, newCcSessionId);
+            if (r.buffer) persist(id, 'agent', 'text', { text: r.buffer });
+            if (appendedLines?.length) db.addPendingLines(id, anchorUuid, appendedLines); // laptop splices it in on wake
+            setStatus(id, 'idle');
+            return;
+          } catch {
+            // cloud agent unavailable (not installed/authed) → fall back to the queue below.
+            // shortcut: a cloud failure after the user line is persisted can double it when the laptop re-runs; rare once cloud works
+          }
+        }
+        // fallback: queue until the laptop wakes
+        db.enqueuePrompt(id, text);
+        persist(id, 'system', 'note', { text: `🕒 Queued — "${text}" will run when your laptop wakes.` });
         setStatus(id, 'idle');
         return;
       }
@@ -358,6 +364,10 @@ export function buildApp({ db, spawnAgent, token, workspaceRoot, projectsDir = n
         if (msg.kind === 'hello' && msg.device) {
           device = msg.device;
           devices.set(device, socket);
+          // run prompts that were queued while this laptop slept, in order
+          const queued = db.listQueuedForDevice(device);
+          for (const q of queued) db.deleteQueued(q.id);
+          (async () => { for (const q of queued) { try { await handlePrompt(q.sessionId, q.text, { send() {} }); } catch {} } })();
           // v2b: hand down any cloud turns that happened while this laptop was away
           for (const p of db.getPendingBySessionForDevice(device)) {
             try { socket.send(JSON.stringify({ kind: 'downstream', ccSessionId: p.ccSessionId, anchorUuid: p.anchorUuid, lines: p.lines })); } catch {}

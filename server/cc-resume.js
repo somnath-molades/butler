@@ -16,8 +16,10 @@ function lastUuid(text) {
 }
 
 const CC_ID = /^[A-Za-z0-9_-]{3,64}$/;
-// keys that must never reach the agent's arbitrary-code environment
-const SECRET_ENV = ['BUTLER_TOKEN', 'BUTLER_URL'];
+// keys that must never reach the agent's arbitrary-code environment.
+// ANTHROPIC_API_KEY/AUTH_TOKEN are stripped on purpose: the cloud agent must authenticate with the
+// owner's Claude subscription (~/.claude from `claude /login`), never silently bill the metered API.
+const SECRET_ENV = ['BUTLER_TOKEN', 'BUTLER_URL', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
 
 function childEnv(extra = {}) {
   const env = { ...process.env, ...extra };
