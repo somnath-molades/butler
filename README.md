@@ -1,98 +1,73 @@
-<div align="center">
+# Butler
 
-# 🫖 Butler
+A phone-first hub for your AI coding agents (Claude Code, and more). See and chat with every
+session across your devices — and because an always-on cloud server is the second home for each
+session, your work keeps going even when your laptop is closed.
 
-### Your AI coding agents, in your pocket — still working after you close the laptop.
+## Self-host with Docker (recommended)
 
-Start a Claude Code (or Codex, or Gemini) session on your laptop. Close the lid and walk away.
-Open Butler on your phone and it's **still running** — because an always-on cloud server is the
-second home for every session. Watch it work, chat with it, approve edits, from anywhere.
+You need a Linux server with a public IP and a domain name.
 
-<!-- TODO: hero demo GIF — laptop closes, phone picks the session up mid-task -->
-<sub>▶︎ demo coming — see [Status](#status)</sub>
+1. **Point your domain at the server.** Add a DNS **A record** for your domain (e.g.
+   `butler.example.com`) pointing at the server's IP. Make sure ports **80** and **443** are open.
 
-</div>
+2. **Get Butler and configure it.**
+   ```bash
+   git clone https://github.com/<you>/butler.git
+   cd butler
+   cp .env.example .env
+   # edit .env: set BUTLER_DOMAIN and ACME_EMAIL
+   ```
 
----
+3. **Start it.**
+   ```bash
+   docker compose up -d
+   ```
+   Caddy fetches a Let's Encrypt certificate automatically and Butler starts behind it. HTTPS is
+   live within a few seconds (once DNS has propagated).
 
-## Why Butler
+4. **Finish setup in the browser.** Open `https://your-domain` — it sends you to the setup page.
+   - Get your one-time setup code:
+     ```bash
+     docker compose exec butler cat /data/setup-token.txt
+     ```
+   - Paste it and **choose a password**. That password is your login — it's your private instance,
+     so nobody else can get in. Setup then locks.
 
-Coding agents run in a terminal, chained to one machine. Step away and the work stops. Butler
-breaks that chain:
+That's it. No Node, no Caddy config, no Google account, no hand-written secrets.
 
-- **📱 Phone-first.** A clean mobile UI to see every session, read the transcript live, send the
-  next prompt, and approve tool calls — no laptop in hand.
-- **☁️ Laptop-off continuation.** Sessions keep running on your own cloud server when your laptop
-  sleeps. Butler syncs the transcript and the working tree up while you're online, and the server
-  carries the session on with `--resume`.
-- **🧩 Multiple agents, one hub.** Claude Code today; Codex and Gemini CLI adapters built
-  (experimental); Cursor planned via ACP.
-- **🔒 Yours, private, self-hosted.** Runs on a box you own. One password you set at setup — nobody
-  else gets in. No accounts, no third-party identity provider, no telemetry.
-
-## How it works
-
-```
-   your laptop                      your cloud server (VPS)                 your phone
- ┌──────────────┐   syncs up      ┌──────────────────────────┐          ┌─────────────┐
- │ claude / codex│ ───────────────▶│  Butler  (Node + SQLite) │◀────────▶│  Butler UI  │
- │ gemini  CLI   │  transcript +   │  • mirrors every session │   HTTPS  │  (any phone │
- │ + Link daemon │  shadow git     │  • resumes it in the cloud│         │   browser)  │
- └──────────────┘                 │  • Caddy = auto-HTTPS      │          └─────────────┘
-       lid closed → frozen         └──────────────────────────┘
-                                     keeps running 24/7
-```
-
-The **Link daemon** on your machine watches each agent's session files, streams them to your
-server, and pushes a shadow git branch of the working tree. The **server** mirrors every session so
-your phone sees it live, and can continue a session in the cloud. **Caddy** fronts it with
-automatic HTTPS.
-
-## Quickstart (Docker)
-
-You need a Linux server with a public IP and a domain pointing at it.
+### Change or reset your password
 
 ```bash
-git clone https://github.com/somnath-molades/butler.git
-cd butler
-cp .env.example .env         # set BUTLER_DOMAIN and ACME_EMAIL
-docker compose up -d         # Caddy gets a Let's Encrypt cert; Butler starts behind it
+docker compose exec butler node deploy/butler-secret.mjs set <new-password>   # change it
+docker compose exec butler node deploy/butler-secret.mjs reset                # forgot it: clears it,
+# then restart Butler and it prints a fresh setup code so you can set a new one
 ```
 
-Open `https://your-domain`, grab your one-time setup code
-(`docker compose exec butler cat /data/setup-token.txt`), and choose a password. That password is
-your login. Done — no Google app, no secrets to hand-edit.
+### Connect a laptop (optional)
 
-Connect a laptop (optional, to see your local sessions): run the Link daemon there —
-`BUTLER_URL=https://your-domain BUTLER_TOKEN=<token> node link/index.js`. It auto-detects Claude,
-Codex, and Gemini.
+To see and resume the coding sessions on your own machine, run the Link daemon there. It needs your
+server URL and the machine token:
 
-Full details, password reset, and troubleshooting are in the quickstart below / `README` sections.
+```bash
+docker compose exec butler cat /data/secrets.env   # copy BUTLER_TOKEN
+```
 
-## Agent support
+Then on your laptop: `BUTLER_URL=https://your-domain BUTLER_TOKEN=<token> node link/index.js`
 
-| Agent | See sessions | Drive from phone | Notes |
-|-------|:---:|:---:|-------|
-| **Claude Code** | ✅ | ✅ | Fully working — the reference integration |
-| **Codex CLI** | ✅ | ✅ | Adapter built & tested; live turn needs your OpenAI auth |
-| **Gemini CLI** | ✅ | ⚠️ | Experimental — schema reverse-engineered; needs a real-session check |
-| **Cursor CLI** | ⏳ | ⏳ | Planned via the ACP bridge (opaque session store rules out file-watching) |
+Prompts you send while your laptop is off are **queued and run when it wakes**. To run them
+immediately in the cloud instead, see **[Cloud mode](docs/cloud-mode.md)** (optional:
+`sudo bash deploy/setup-cloud.sh`).
 
-## Status
+### If the certificate didn't issue
 
-Butler is **early and self-hosted**. The core — phone UI, password login, Claude Code
-view-and-drive, Docker + auto-TLS — works. The headline laptop-off continuation is built into the
-design; a polished end-to-end demo and a hosted try-it instance are the next milestones. Treat
-Codex/Gemini as experimental and expect sharp edges. Issues and PRs welcome.
+Caddy needs your domain's DNS to point at this server and ports 80/443 reachable from the internet.
+Check `docker compose logs caddy`. Fix DNS or the firewall and it retries automatically.
 
-## Roadmap
+### What runs
 
-- 🎬 Recorded demo of laptop-off continuation
-- 🧪 Hosted demo instance to try without self-hosting
-- 🔁 Auto-handoff: the cloud picks up an in-flight turn the moment the laptop sleeps
-- 🧩 Cursor + Gemini over ACP
-- 👥 Per-user session isolation
-
-## License
-
-[MIT](LICENSE) © 2026 Somnath Banerjee
+- **caddy** — reverse proxy + automatic HTTPS, the only service exposed to the internet (80/443).
+- **butler** — the Node app, reachable only through Caddy; bundles the Claude Code CLI so cloud
+  sessions run entirely on the server.
+- State (database, encryption key, setup token, workspaces, TLS certs) lives on Docker named
+  volumes and survives restarts and upgrades.

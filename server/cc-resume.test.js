@@ -3,7 +3,16 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { resumeInCloud } from './cc-resume.js';
+import { resumeInCloud, agentEnv } from './cc-resume.js';
+
+test('agentEnv: subscription token wins and drops the API key; without it the key stays', () => {
+  const withTok = agentEnv({ CLAUDE_CODE_OAUTH_TOKEN: 't', ANTHROPIC_API_KEY: 'k', BUTLER_TOKEN: 'x' });
+  assert.equal(withTok.CLAUDE_CODE_OAUTH_TOKEN, 't');
+  assert.equal(withTok.ANTHROPIC_API_KEY, undefined); // never silently bill when a subscription token exists
+  assert.equal(withTok.BUTLER_TOKEN, undefined); // Butler's own secret never reaches the agent
+  const apiOnly = agentEnv({ ANTHROPIC_API_KEY: 'k' });
+  assert.equal(apiOnly.ANTHROPIC_API_KEY, 'k'); // operator explicitly chose API billing
+});
 
 const STUB = ['node', new URL('./stub-claude.js', import.meta.url).pathname];
 const session = () => ({ id: 'b1', cc_session_id: 'cc-9', cwd: mkdtempSync(path.join(tmpdir(), 'butler-cw-')) });

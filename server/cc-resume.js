@@ -16,15 +16,21 @@ function lastUuid(text) {
 }
 
 const CC_ID = /^[A-Za-z0-9_-]{3,64}$/;
-// keys that must never reach the agent's arbitrary-code environment.
-// ANTHROPIC_API_KEY/AUTH_TOKEN are stripped on purpose: the cloud agent must authenticate with the
-// owner's Claude subscription (~/.claude from `claude /login`), never silently bill the metered API.
-const SECRET_ENV = ['BUTLER_TOKEN', 'BUTLER_URL', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
+// Butler's own secrets must never reach the agent's arbitrary-code environment.
+const SECRET_ENV = ['BUTLER_TOKEN', 'BUTLER_URL', 'ANTHROPIC_AUTH_TOKEN'];
+
+// Resolve the environment the cloud agent runs with. Auth preference:
+// a Claude subscription token (CLAUDE_CODE_OAUTH_TOKEN) wins and the API key is dropped so a stored
+// key can't silently bill the metered API; with no token, the API key is kept (operator chose billing).
+export function agentEnv(base) {
+  const env = { ...base };
+  for (const k of SECRET_ENV) delete env[k];
+  if (env.CLAUDE_CODE_OAUTH_TOKEN) delete env.ANTHROPIC_API_KEY;
+  return env;
+}
 
 function childEnv(extra = {}) {
-  const env = { ...process.env, ...extra };
-  for (const k of SECRET_ENV) delete env[k];
-  return env;
+  return agentEnv({ ...process.env, ...extra });
 }
 
 // Continue a linked Claude Code session headlessly on this machine.
