@@ -107,10 +107,13 @@ $('ask-form').addEventListener('submit', async (e) => {
   openSession(s);
 });
 
+let currentStatus = 'idle';
+const STATUS_LABEL = { running: 'Working', idle: 'Ready', waiting: 'Needs you', error: 'Error' };
 function setStatus(status) {
+  currentStatus = status;
   const sub = $('chat-sub');
   const agent = currentSession?.source === 'link' ? 'Linked · ' : '';
-  sub.innerHTML = `${agent}<span class="st-${status}">${status}</span>`;
+  sub.innerHTML = `${agent}<span class="st-${status}">${STATUS_LABEL[status] || status}</span>`;
 }
 
 function openSession(s) {
@@ -155,7 +158,7 @@ function handle(m) {
     endStream();
     hideThinking();
     renderMessage(m.message);
-    if (m.message.kind === 'tool') showThinking(); // a tool ran; the agent keeps working after it
+    if (currentStatus === 'running') showThinking(); // turn still going → keep the live indicator up
     scroll();
   } else if (m.kind === 'chunk') {
     hideThinking();
@@ -169,7 +172,7 @@ function handle(m) {
     hideThinking();
     const el = document.createElement('div');
     el.className = 'msg system';
-    el.textContent = m.error === 'busy' ? 'Agent is busy — wait for the current turn to finish.' : m.error;
+    el.textContent = humanize(m.error);
     $('messages').append(el);
     scroll();
   }
@@ -177,18 +180,22 @@ function handle(m) {
 
 function endStream() { streamEl?.remove(); streamEl = null; }
 
-// a live "something is happening" bubble with rotating gerunds, like Claude's own harness
-const GERUNDS = ['Thinking', 'Pondering', 'Working', 'Noodling', 'Computing', 'Conjuring', 'Ruminating', 'Scheming', 'Tinkering', 'Cooking'];
-let thinkingEl = null, thinkTimer = null;
+// a live "it's actually working" row: rotating gerund + an elapsed-seconds counter that ticks every
+// second, so you can always tell the turn is alive (not silently stuck).
+const GERUNDS = ['Thinking', 'Pondering', 'Working', 'Computing', 'Conjuring', 'Ruminating', 'Scheming', 'Tinkering', 'Cooking'];
+let thinkingEl = null, thinkTimer = null, thinkStart = 0;
+const word = () => GERUNDS[Math.floor(Math.random() * GERUNDS.length)];
 function showThinking() {
   if (thinkingEl) return;
+  thinkStart = Date.now();
   thinkingEl = document.createElement('div');
   thinkingEl.className = 'msg agent thinking';
-  thinkingEl.innerHTML = `<span class="mk mk-chat">${icon('i-butler')}</span><span class="txt"></span>`;
-  const txt = thinkingEl.querySelector('.txt');
-  const roll = () => { txt.textContent = GERUNDS[Math.floor(Math.random() * GERUNDS.length)] + '…'; };
-  roll();
-  thinkTimer = setInterval(roll, 2600);
+  thinkingEl.innerHTML = `<span class="mk mk-chat">${icon('i-butler')}</span><span class="txt"><span class="spin"></span><span class="g"></span><span class="el"></span></span>`;
+  const g = thinkingEl.querySelector('.g'), el = thinkingEl.querySelector('.el');
+  g.textContent = word() + '…';
+  const tick = () => { el.textContent = ` · ${Math.round((Date.now() - thinkStart) / 1000)}s`; };
+  tick();
+  thinkTimer = setInterval(() => { if (Math.random() < 0.35) g.textContent = word() + '…'; tick(); }, 1000);
   $('messages').append(thinkingEl);
   scroll();
 }
@@ -199,6 +206,41 @@ function agentBubble() {
   el.className = 'msg agent';
   el.innerHTML = `<span class="mk mk-chat">${icon('i-butler')}</span><span class="txt"></span>`;
   return el;
+}
+
+// turn raw server/agent errors into something a person can act on
+function humanize(t = '') {
+  const s = String(t);
+  if (/did not answer in time|laptop.*(offline|not)/i.test(s)) return 'Your laptop didn’t respond in time — the turn was queued (or run in the cloud).';
+  if (/no continuation path/i.test(s)) return 'This session can’t run right now: your laptop is offline and cloud mode isn’t set up.';
+  if (/exited unexpectedly|process exited|resume exited|no output|continuation failed/i.test(s)) return 'The agent stopped before finishing. Send your message again to retry.';
+  if (/^busy$|is busy/i.test(s)) return 'The agent is still on the previous turn — give it a moment.';
+  if (/unauthorized|\b401\b/i.test(s)) return 'Your session expired — please sign in again.';
+  return s; // already readable, or unknown
+}
+
+// a small "Copy" button that flips to "Copied" briefly
+function copyBtn(getText, label = 'Copy') {
+  const b = document.createElement('button');
+  b.className = 'copy';
+  b.type = 'button';
+  b.textContent = label;
+  b.onclick = () => { try { navigator.clipboard?.writeText(getText()); b.textContent = 'Copied'; setTimeout(() => { b.textContent = label; }, 1200); } catch {} };
+  return b;
+}
+
+// code blocks get a header (language + copy); mirrors ChatGPT/Claude
+function enhanceCode(container) {
+  container.querySelectorAll('pre').forEach((pre) => {
+    if (pre.querySelector('.code-bar')) return;
+    const code = pre.querySelector('code');
+    const bar = document.createElement('div');
+    bar.className = 'code-bar';
+    const lang = document.createElement('span');
+    lang.textContent = pre.dataset.lang || 'code';
+    bar.append(lang, copyBtn(() => code?.textContent ?? ''));
+    pre.prepend(bar);
+  });
 }
 
 // append, or replace an earlier node with the same uuid (so a tool-result patch updates in place)
@@ -263,7 +305,7 @@ function renderMessage(msg) {
   if (msg.kind === 'error' || msg.role === 'system') {
     const el = document.createElement('div');
     el.className = 'msg system';
-    el.textContent = c.text ?? '';
+    el.textContent = humanize(c.text ?? '');
     return put(msg, el);
   }
   if (msg.role === 'user') {
@@ -273,18 +315,34 @@ function renderMessage(msg) {
     return put(msg, el);
   }
   const el = agentBubble();
-  el.querySelector('.txt').innerHTML = mdToHtml(c.text ?? ''); // render Markdown like Claude/ChatGPT
+  const txt = el.querySelector('.txt');
+  txt.innerHTML = mdToHtml(c.text ?? ''); // render Markdown like Claude/ChatGPT
+  enhanceCode(txt);
+  const act = document.createElement('div');
+  act.className = 'msg-act';
+  act.append(copyBtn(() => c.text ?? ''));
+  el.append(act);
   put(msg, el);
 }
 
 function scroll() { const m = $('messages'); m.scrollTop = m.scrollHeight; }
 
+const inp = $('input');
+// grow the input with its content (up to a cap), like ChatGPT/Claude; then it scrolls
+const growInput = () => { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 168) + 'px'; };
+inp.addEventListener('input', growInput);
+// Enter sends, Shift+Enter makes a newline
+inp.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('send-form').requestSubmit(); }
+});
+
 $('send-form').addEventListener('submit', (e) => {
   e.preventDefault();
-  const text = $('input').value.trim();
+  const text = inp.value.trim();
   if (!text || !ws || ws.readyState !== 1) return;
   ws.send(JSON.stringify({ kind: 'prompt', text }));
-  $('input').value = '';
+  inp.value = '';
+  growInput(); // shrink back to one row
   showThinking(); // show activity the instant the prompt goes, before the agent replies
 });
 

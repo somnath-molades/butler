@@ -113,7 +113,28 @@ main {
 .msg.think { align-self: flex-start; margin-left: 34px; max-width: 88%; font-size: 12px; }
 .msg.think summary { cursor: pointer; list-style: none; color: var(--faint); font-style: italic; } .msg.think summary::-webkit-details-marker { display: none; }
 .msg.think .tk { white-space: pre-wrap; word-break: break-word; margin-top: 6px; padding-left: 10px; border-left: 2px solid var(--line-2); color: var(--muted); font-style: italic; }
-.msg.thinking .txt { color: var(--muted); font-style: italic; animation: think-pulse 1.4s ease-in-out infinite; }
+/* tables + blockquotes in answers */
+.msg.agent .txt table { border-collapse: collapse; margin: 8px 0; font-size: 13px; display: block; overflow-x: auto; max-width: 100%; }
+.msg.agent .txt th, .msg.agent .txt td { border: 1px solid var(--line-2); padding: 6px 9px; text-align: left; white-space: nowrap; }
+.msg.agent .txt th { background: var(--surface-2); font-weight: 600; }
+.msg.agent .txt blockquote { border-left: 3px solid var(--line-2); padding-left: 10px; color: var(--muted); margin: 6px 0; }
+/* code block header (language + copy), like ChatGPT/Claude */
+.msg.agent .txt pre { padding-top: 0; }
+.code-bar { display: flex; align-items: center; justify-content: space-between; margin: 0 -12px 8px; padding: 7px 12px; border-bottom: 1px solid var(--line); color: var(--faint); font-size: 11px; }
+.copy { font-size: 11px; font-weight: 600; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 2px 9px; cursor: pointer; }
+.copy:hover { color: var(--ink); border-color: var(--line-2); }
+/* per-message copy, revealed under the bubble */
+.msg.agent { flex-wrap: wrap; }
+.msg-act { width: 100%; margin-left: 34px; margin-top: 2px; opacity: 0; transition: opacity .12s; }
+.msg.agent:hover .msg-act, .msg-act:focus-within { opacity: 1; }
+.msg-act .copy { border-color: transparent; background: transparent; padding: 2px 6px; }
+/* live running row: spinner + gerund + ticking seconds */
+.msg.thinking .txt { display: inline-flex; align-items: center; gap: 1px; color: var(--muted); font-style: italic; }
+.msg.thinking .el { color: var(--faint); font-style: normal; font-variant-numeric: tabular-nums; }
+.spin { width: 11px; height: 11px; margin-right: 7px; border: 2px solid var(--line-2); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+/* auto-growing input */
+textarea.ph-input { resize: none; max-height: 168px; line-height: 1.4; padding: 7px 0; overflow-y: auto; font-family: inherit; }
 @keyframes think-pulse { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
 .msg.system { align-self: center; color: var(--err); font-size: 12.5px; text-align: center; max-width: 90%; }
 .msg.note { align-self: center; color: var(--muted); font-size: 12px; text-align: center; max-width: 90%; background: var(--surface); padding: 6px 12px; border-radius: 10px; }
