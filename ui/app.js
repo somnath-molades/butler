@@ -158,7 +158,9 @@ function handle(m) {
     endStream();
     hideThinking();
     renderMessage(m.message);
-    if (currentStatus === 'running') showThinking(); // turn still going → keep the live indicator up
+    // only re-show the spinner between tool calls; an answer/text message ENDS it, so a missed
+    // done-signal can't leave it spinning forever (the bug: it spun until a refresh).
+    if (m.message.kind === 'tool' && currentStatus === 'running') showThinking();
     scroll();
   } else if (m.kind === 'chunk') {
     hideThinking();
@@ -183,11 +185,13 @@ function endStream() { streamEl?.remove(); streamEl = null; }
 // a live "it's actually working" row: rotating gerund + an elapsed-seconds counter that ticks every
 // second, so you can always tell the turn is alive (not silently stuck).
 const GERUNDS = ['Thinking', 'Pondering', 'Working', 'Computing', 'Conjuring', 'Ruminating', 'Scheming', 'Tinkering', 'Cooking'];
-let thinkingEl = null, thinkTimer = null, thinkStart = 0;
+let thinkingEl = null, thinkTimer = null, thinkMax = null, thinkStart = 0;
 const word = () => GERUNDS[Math.floor(Math.random() * GERUNDS.length)];
 function showThinking() {
   if (thinkingEl) return;
   thinkStart = Date.now();
+  clearTimeout(thinkMax);
+  thinkMax = setTimeout(hideThinking, 150000); // backstop: never spin past ~2.5 min on a missed signal
   thinkingEl = document.createElement('div');
   thinkingEl.className = 'msg agent thinking';
   thinkingEl.innerHTML = `<span class="mk mk-chat">${icon('i-butler')}</span><span class="txt"><span class="spin"></span><span class="g"></span><span class="el"></span></span>`;
@@ -199,7 +203,7 @@ function showThinking() {
   $('messages').append(thinkingEl);
   scroll();
 }
-function hideThinking() { clearInterval(thinkTimer); thinkTimer = null; thinkingEl?.remove(); thinkingEl = null; }
+function hideThinking() { clearInterval(thinkTimer); clearTimeout(thinkMax); thinkTimer = null; thinkingEl?.remove(); thinkingEl = null; }
 
 function agentBubble() {
   const el = document.createElement('div');
